@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../theme/tokens.css';
 import { applyStyle, cssVariables, STYLE_NAMES, STYLES, type StyleName } from '../theme/styles';
@@ -9,10 +9,19 @@ import { SORT_SAMPLE, WALL_SAMPLE } from './data';
 /**
  * Slice 0 look samples (F1). The same two screens in each style; only the theme differs.
  * samples.html?style=<name>&screen=sort|wall shows one screen; with no query it lists them.
+ * The same views also open from a hash (#notebook-sort), for hosts that drop query strings.
  */
-const params = new URLSearchParams(location.search);
-const style = params.get('style') as StyleName | null;
-const screen = params.get('screen');
+type Choice = { style: StyleName; screen: 'sort' | 'wall' } | null;
+
+function readChoice(): Choice {
+  const params = new URLSearchParams(location.search);
+  const [hashStyle, hashScreen] = location.hash.slice(1).split('-');
+  const style = params.get('style') ?? hashStyle ?? '';
+  const screen = params.get('screen') ?? hashScreen ?? '';
+  if (!(STYLE_NAMES as readonly string[]).includes(style)) return null;
+  if (screen !== 'sort' && screen !== 'wall') return null;
+  return { style: style as StyleName, screen };
+}
 
 function Index() {
   return (
@@ -28,10 +37,10 @@ function Index() {
           </h2>
           <p className="text-ink-muted">{STYLES[name].blurb}</p>
           <div className="flex flex-wrap gap-3">
-            <a className="inline-flex min-h-12 items-center rounded-control bg-accent px-5 font-semibold text-accent-ink" href={`?style=${name}&screen=sort`}>
+            <a className="inline-flex min-h-12 items-center rounded-control bg-accent px-5 font-semibold text-accent-ink" href={`#${name}-sort`}>
               Sorting a card (phone)
             </a>
-            <a className="inline-flex min-h-12 items-center rounded-control border border-line bg-surface px-5 font-semibold text-ink" href={`?style=${name}&screen=wall`}>
+            <a className="inline-flex min-h-12 items-center rounded-control border border-line bg-surface px-5 font-semibold text-ink" href={`#${name}-wall`}>
               The wall (laptop)
             </a>
           </div>
@@ -41,8 +50,32 @@ function Index() {
   );
 }
 
-const valid = style !== null && (STYLE_NAMES as readonly string[]).includes(style);
-applyStyle(valid ? style : 'notebook');
-const view = valid && screen === 'sort' ? <SortView {...SORT_SAMPLE} /> : valid && screen === 'wall' ? <WallView {...WALL_SAMPLE} /> : <Index />;
+function Samples() {
+  const [choice, setChoice] = useState(readChoice);
+  useEffect(() => {
+    const update = () => {
+      setChoice(readChoice());
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  applyStyle(choice ? choice.style : 'notebook');
+  if (!choice) return <Index />;
+  return (
+    <>
+      {location.hash && (
+        <a className="block px-5 pt-3 text-sm font-semibold text-ink-muted underline" href="#looks">
+          All looks
+        </a>
+      )}
+      {choice.screen === 'sort' ? <SortView {...SORT_SAMPLE} /> : <WallView {...WALL_SAMPLE} />}
+    </>
+  );
+}
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{view}</StrictMode>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Samples />
+  </StrictMode>,
+);

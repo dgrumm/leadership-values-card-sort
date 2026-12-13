@@ -13,5 +13,8 @@ export default defineConfig({
   ],
   test: {
     name: 'party',
+    // The first test that opens a Durable Object socket pays workerd's cold start, which on
+    // a CI runner can pass 5 s. Each test still fails on a real hang.
+    testTimeout: 20_000,
   },
 });
