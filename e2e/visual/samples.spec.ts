@@ -16,7 +16,7 @@ for (const { screen, viewport, expectText } of SCREENS) {
     test.use({ viewport });
     for (const style of STYLES) {
       test(`${style} ${screen}`, async ({ page }, testInfo) => {
-        await page.goto(`/samples.html?style=${style}&screen=${screen}`);
+        await page.goto(`/samples?style=${style}&screen=${screen}`);
         await expect(page.getByText(expectText).first()).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator('html')).toHaveAttribute('data-style', style);

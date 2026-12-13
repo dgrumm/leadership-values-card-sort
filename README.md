@@ -23,7 +23,7 @@ pnpm start
 Then open http://localhost:8787. The page, the API (`/api/...`) and the live socket
 (`/api/session/<code>/ws`) all come from that one address.
 
-- Sample looks: http://localhost:8787/samples.html
+- Sample looks: http://localhost:8787/samples
 - Health check: http://localhost:8787/api/health
 
 If the secret is missing, `pnpm start` stops and says how to fix it.

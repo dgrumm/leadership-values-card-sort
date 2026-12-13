@@ -14,14 +14,14 @@ test.describe('picked look stays as approved', () => {
 
   test('sort screen at phone size', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/samples.html?style=${picked}&screen=sort`);
+    await page.goto(`/samples?style=${picked}&screen=sort`);
     await page.evaluate(() => document.fonts.ready);
     await expect(page).toHaveScreenshot('sort.png', { fullPage: true, maxDiffPixelRatio: 0.001 });
   });
 
   test('reveal wall at laptop size', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/samples.html?style=${picked}&screen=wall`);
+    await page.goto(`/samples?style=${picked}&screen=wall`);
     await page.evaluate(() => document.fonts.ready);
     await expect(page).toHaveScreenshot('wall.png', { fullPage: true, maxDiffPixelRatio: 0.001 });
   });
