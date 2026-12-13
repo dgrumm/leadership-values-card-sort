@@ -1,0 +1,14 @@
+// A journey test that breaks every F12 rule. lint-rules.test.ts lints it as if it lived in
+// e2e/journeys and expects each shortcut to be reported.
+import { test } from '@playwright/test';
+import { applyIntent } from '@values-cards/shared';
+
+test('cheats its way into the lobby', async ({ page, request }) => {
+  await request.post('/api/session', { data: {} }); // calls the API directly
+  await page.request.get('/api/health'); // calls the API directly
+  await fetch('/api/session'); // calls the API directly
+  await page.evaluate(() => 1); // test hook
+  await page.getByRole('button', { name: 'Dev: quick create' }).click(); // dev-only button
+  await page.getByTestId('lobby').click(); // test id
+  void applyIntent;
+});

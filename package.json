@@ -10,18 +10,18 @@
     "npm": "please-use-pnpm"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @values-cards/app --filter @values-cards/party run dev",
-    "dev:app": "pnpm --filter @values-cards/app run dev",
-    "dev:party": "pnpm --filter @values-cards/party run dev",
-    "dev:stop": "lsof -ti tcp:5173,8799 | xargs kill",
+    "build": "pnpm --filter @values-cards/app run build",
+    "secret:local": "node scripts/local-secret.mjs",
+    "start": "node scripts/preflight.mjs && pnpm --filter @values-cards/party exec wrangler dev",
+    "dev": "pnpm build && pnpm start",
     "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.scripts.json --noEmit",
     "lint": "eslint .",
     "token:lint": "node scripts/token-lint.mjs",
-    "check:webkit": "node scripts/webkit-flip-check.mjs",
-    "spec:status": "node scripts/spec-status.mjs",
+    "verify:lock": "node scripts/verify-lock.mjs",
+    "verify:verdict": "node scripts/verify-verdict.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "gate": "pnpm run typecheck && pnpm run lint && pnpm run token:lint && pnpm run test:unit && pnpm run test:e2e"
+    "gate": "pnpm run verify:lock && pnpm run typecheck && pnpm run lint && pnpm run token:lint && pnpm run test:unit && pnpm run test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

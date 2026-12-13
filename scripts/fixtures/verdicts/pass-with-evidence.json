@@ -1,0 +1,8 @@
+{
+  "check": "F14",
+  "verdict": "pass",
+  "target": "v3@HEAD",
+  "steps": ["Opened the landing page", "Created a session", "Joined from a second browser"],
+  "evidence": [{ "kind": "log", "path": "pass-with-evidence.log" }],
+  "observed": "Both rosters showed Avery and Blake within 2 s."
+}

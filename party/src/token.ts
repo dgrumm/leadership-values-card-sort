@@ -13,7 +13,7 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
   // cause. There is deliberately no default: this secret signs every participant token.
   if (!secret) {
     throw new Error(
-      'SESSION_TOKEN_SECRET is not set. For local dev: cp party/.dev.vars.example party/.dev.vars (see README).',
+      'SESSION_TOKEN_SECRET is not set. For local runs: pnpm secret:local, which writes party/.dev.vars (see README).',
     );
   }
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [

@@ -1,19 +1,23 @@
 name: CI
 
+# Runs the whole gate on every PR and every push to v3 (F11): typecheck, lint, token lint,
+# the check lock, unit tests, then browser tests on desktop Chrome, desktop Safari and
+# iPhone Safari.
 on:
   pull_request:
   push:
-    branches: [v2]
+    branches: [v3]
+  workflow_dispatch:
 
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        # Version is read from the root package.json "packageManager" field.
+        # Version comes from the root package.json "packageManager" field.
 
       - uses: actions/setup-node@v4
         with:
@@ -22,6 +26,18 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Locked checks and journeys unchanged (F13)
+        run: pnpm verify:lock
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint and token lint
+        run: pnpm lint && pnpm token:lint
+
+      - name: Unit tests
+        run: pnpm test:unit
 
       - name: Get Playwright version
         id: playwright-version
@@ -32,26 +48,32 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-webkit
 
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Install Playwright system deps (cached browsers)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: pnpm exec playwright install-deps chromium webkit
 
-      - name: Gate (typecheck + lint + token-lint + unit + e2e)
-        run: pnpm gate
+      - name: Browser tests (Chrome, Safari, iPhone Safari)
+        run: pnpm test:e2e
 
-      - name: Validate spec status
-        run: pnpm spec:status
+      - name: Upload sample look pictures (F1)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-looks
+          path: test-results/samples/
+          retention-days: 30
+          if-no-files-found: ignore
 
       - name: Upload Playwright report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
           path: playwright-report/
-          retention-days: 7
+          retention-days: 14

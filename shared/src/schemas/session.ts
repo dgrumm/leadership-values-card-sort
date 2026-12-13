@@ -1,17 +1,20 @@
 import { z } from 'zod';
-import { CardSchema } from './deck.js';
 import { GameConfigSchema } from './config.js';
 import { UuidSchema } from './common.js';
 
+/**
+ * A reveal stores deck indices, never card text, so a full session (12 people, 100 cards)
+ * stays far inside one Durable Object storage value.
+ */
 export const RevealSnapshotSchema = z.object({
-  cards: z.array(CardSchema),
+  cards: z.array(z.number().int().nonnegative()),
   ranked: z.boolean(),
   revealedAt: z.number(),
 });
 export type RevealSnapshot = z.infer<typeof RevealSnapshotSchema>;
 
 export const ProgressSchema = z.object({
-  round: z.number().int().nonnegative(),
+  round: z.number().int().positive(),
   sorted: z.number().int().nonnegative(),
   kept: z.number().int().nonnegative(),
   done: z.boolean(),
@@ -19,7 +22,7 @@ export const ProgressSchema = z.object({
 export type Progress = z.infer<typeof ProgressSchema>;
 
 export const ParticipantSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().min(1).max(40),
   avatarHue: z.number(),
   role: z.enum(['facilitator', 'participant']),
   connected: z.boolean(),
@@ -27,19 +30,29 @@ export const ParticipantSchema = z.object({
 });
 export type Participant = z.infer<typeof ParticipantSchema>;
 
-/** Bounded LRU cap enforced by the reducer, not the schema — see apply-intent.ts. */
+/** Session phases, in order. `expired` is terminal: the alarm wipes everything but this. */
+export const SESSION_PHASES = ['lobby', 'active', 'concluded', 'expired'] as const;
+export const SessionPhaseSchema = z.enum(SESSION_PHASES);
+export type SessionPhase = z.infer<typeof SessionPhaseSchema>;
+
+/** Bounded LRU cap enforced by the reducer, not the schema. */
 export const PROCESSED_INTENTS_CAP = 64;
+
+export const TimerSchema = z.union([z.object({ endsAt: z.number() }), z.null()]);
 
 export const SessionStateSchema = z.object({
   code: z.string().regex(/^[A-Z0-9]{6}$/),
+  /** Bumped on every accepted change. Clients apply a patch only when it is the next version. */
+  version: z.number().int().nonnegative(),
   config: GameConfigSchema,
-  phase: z.enum(['lobby', 'active', 'concluded']),
+  phase: SessionPhaseSchema,
   participants: z.record(UuidSchema, ParticipantSchema),
-  reveals: z.record(UuidSchema, z.record(z.coerce.number().int().nonnegative(), RevealSnapshotSchema)),
+  reveals: z.record(UuidSchema, z.record(z.coerce.number().int().positive(), RevealSnapshotSchema)),
   spotlight: z.union([UuidSchema, z.null()]),
-  gate: z.union([z.object({ openRound: z.number().int().nonnegative() }), z.null()]),
+  /** Facilitated games only: the highest round the facilitator has opened. */
+  openRound: z.number().int().positive(),
+  timer: TimerSchema,
   processedIntents: z.record(UuidSchema, z.array(z.string())),
-  /** Bounded LRU of join intentId -> minted participantId, so a replayed `join` is a no-op too. */
   processedJoins: z.record(UuidSchema, UuidSchema),
 });
 export type SessionState = z.infer<typeof SessionStateSchema>;

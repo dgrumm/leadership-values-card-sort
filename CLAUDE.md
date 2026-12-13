@@ -1,82 +1,36 @@
-# Values Cards 2.0
+# Values Cards v3
 
-Configurable multiplayer card-sorting exercise engine. Participants swipe through a deck
-across elimination rounds (default: 40 → 8 → 3), reveal results to a shared wall, and export
-a designed artifact. Facilitators compose the game: rounds, deck, art, pacing.
+Group card sort for leadership values. Work happens on the `v3` branch. Never push to `main`
+or merge; the owner does that.
 
-**This is the v2 rebuild.** v1 lives in git history (tag `v1-final`). The plan of record:
-- [Validated Design](docs/plans/2026-08-02-values-cards-2.0-design.md)
-- [PRD](docs/plans/2026-08-02-values-cards-2.0-prd.md) — feature specs decompose from §8
-- [Architecture Plan](docs/plans/2026-08-02-values-cards-2.0-architecture.md)
+## How work is done: planner, builder, critic
 
-## Stack
-- **Client**: Vite + React 19 + TypeScript (strict), Tailwind v4 (`@theme` tokens), Framer Motion, Zustand
-- **Server**: Cloudflare Durable Objects (one per session) + Worker routes; local dev via `wrangler dev` (Miniflare, no account needed)
-- **Contracts**: Zod schemas in `shared/` — parsed at every boundary, client and server
-- **Tests**: Vitest (+ fast-check for the engine/reducer), Playwright E2E
-- **Export**: satori → resvg (PNG), pdf-lib (PDF) — never html2canvas
+- **Planner** writes a slice's checks and its journey tests before any code. The owner
+  approves them, then they are locked (`checks/`, `e2e/journeys/`, `checks/LOCK.json`).
+- **Builder** writes code until every check passes. It cannot change locked files: the
+  `protect-locked` hook blocks it, and `pnpm verify:lock` fails CI on any unapproved change.
+  If a check can't be met as written, stop and ask the owner with the reason.
+- **Critic** plays the built app like a user and writes a verdict per check
+  (`node scripts/verify-verdict.mjs`). It cannot change code; the hook blocks every edit and
+  every shell write outside `/tmp/critic`. A pass with no screenshot, trace or log is rejected.
 
-## Repo layout
-```
-app/      # Vite React SPA
-party/    # Durable Object session server + Worker routes
-shared/   # Zod schemas, game engine, contrast math — pure, no I/O
-decks/    # bundled decks (JSON) + CSV→JSON authoring script
-specs/    # feature specs (ralph units) + status.json (generated, never hand-edited)
-docs/     # design/PRD/architecture, ADRs
-```
+Changing a locked file needs the owner's approval, then
+`node scripts/verify-lock.mjs --relock --approved-by "<owner>" --note "<why>"`, run by a person.
 
-## Architecture tenets (non-negotiable; each one is a lesson v1 paid for)
-1. **One writer.** The session DO owns all shared state. Clients send intents with `intentId`
-   (idempotent); they never write shared state directly.
-2. **Privacy by architecture.** Unrevealed card choices never leave the device. The server
-   cannot leak what it never receives.
-3. **Identity is opaque.** Server-issued participant UUIDs. Display names are labels, never keys.
-4. **Config over code.** One round-reduction engine driven by validated `GameConfig`. No
-   per-step pages or per-step stores.
-5. **Tokens or it doesn't merge.** All color/spacing/z-index/motion via `@theme` tokens in
-   `app/src/theme/`. CI lint fails raw palette classes, hex literals, or inline z-index
-   elsewhere in `app/src/`.
-6. **Reconnect = resync.** On rejoin the DO sends a full state snapshot. No event replay or
-   client-side reconciliation.
+## Tenets
 
-## Development process (ralph per feature, gated)
-1. Pick the next spec from `specs/` in dependency order (check `specs/status.json`).
-2. Work in a worktree on branch `feature/<spec-id>` (e.g. `feature/01-3-sort-loop`).
-3. Loop: implement → `pnpm gate` → self-review against the spec's acceptance checklist →
-   iterate until green. Implementation runs under the `ponytail` skill (full): stop at the
-   first solution that holds, no speculative abstractions, shortest working diff.
-4. Update status via `pnpm spec:status` (script-generated — never hand-edit status).
-5. Before PR: a `ponytail-review` pass (over-engineering hunt) plus a correctness review on
-   the diff; apply what survives scrutiny.
-6. PR to `v2` titled `feat(<spec-id>): <description>` with spec link, checked criteria, and
-   test evidence. Human review is the checkpoint.
+1. **One writer.** The session Durable Object owns shared state. Clients send intents.
+2. **Every message is checked** against its schema on both ends. State carries a version; a
+   gap asks for a fresh snapshot.
+3. **The rules table is data** (`shared/src/protocol/intent-table.ts`). The reducer reads it.
+4. **Screens come from one player state** (`shared/src/flow/player-flow.ts`). No saved flags;
+   only `app/src/session/credentials.ts` touches storage.
+5. **Tokens or it doesn't merge.** Colours, fonts and radii come from `app/src/theme/`.
+6. **Privacy.** Unrevealed choices stay on the device; reveals carry deck indices only.
+7. **One address.** The Worker serves the page, the API and the socket.
 
-**Model tiering:** implementation loops run on Sonnet (specs are the reasoning; loops are
-execution against a hard gate). Orchestration, spec authoring, and design judgment stay on
-the session's frontier model. Escalate an individual loop only if it repeatedly fails its gate.
+## Gate
 
-**Gates (all must pass before any PR):**
-```bash
-pnpm gate          # typecheck + lint + unit + affected E2E
-pnpm test:unit     # Vitest (default-include globs — new test files always run)
-pnpm test:e2e      # Playwright
-```
-
-## Rules
-- Never commit secrets. Ably taught us this the hard way — no `*_KEY` in client-reachable code;
-  tokens are issued server-side.
-- Never weaken or skip a failing test to get green; fix the implementation.
-- Test discovery is include-by-default. Never add testMatch whitelists.
-- Accessibility is a gate, not polish: keyboard equivalents for every pointer interaction,
-  focus-trapped modals, `prefers-reduced-motion` honored via the shared motion wrapper.
-- Don't start a spec whose dependencies aren't merged.
-- Node ≥ 22 (`nvm use` honors `.nvmrc`). pnpm only.
-
-## Product invariants (PRD §6 — these have automated tests; keep them green)
-1. Unrevealed choices are never transmitted or stored server-side.
-2. Reveal snapshots are write-once; un-reveal deletes, never edits.
-3. Keep-count constraints enforced server-side on reveal payloads.
-4. Refresh/reconnect never loses local sort progress or membership.
-5. Replayed intents are no-ops.
-6. All theme colors — including adaptive palettes — pass WCAG AA.
+`pnpm gate` runs the lock check, typecheck, lint, token lint, unit tests and browser tests
+(desktop Chrome, desktop Safari, iPhone Safari). Journey tests may only use the UI: no API
+calls, test hooks, test ids or dev-only buttons (lint enforces this).

@@ -1,154 +1,90 @@
+/**
+ * Product invariants under any sequence of intents (ported from v2 to the v3 protocol):
+ * replays are no-ops, reveals are write-once, keep counts are enforced by the server,
+ * no event carries a reveal that isn't current, and the version moves by exactly one per
+ * versioned event (the basis of F8's gap detection).
+ */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { applyIntent } from './apply-intent.js';
-import type { SessionState } from '../schemas/session.js';
+import { applyIntent, initialSession } from './apply-intent.js';
 import type { Intent } from '../schemas/messages.js';
+import type { SessionState } from '../schemas/session.js';
 
-const P1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const P2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const OUTSIDER = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const P1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const P2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const OUTSIDER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const deps = { newParticipantId: () => crypto.randomUUID(), now: () => 0 };
 
-const DECK_CARDS = Array.from({ length: 5 }, (_, i) => ({ value: `Card${i}`, description: `Desc${i}` }));
-
-function initialState(): SessionState {
+function start(): SessionState {
+  const person = (name: string, role: 'facilitator' | 'participant') => ({ name, avatarHue: 1, role, connected: true, progress: { round: 1, sorted: 0, kept: 0, done: false } });
   return {
-    code: 'ABC123',
-    config: {
+    ...initialSession('ABC234', {
       title: 'Prop test',
-      deck: { name: 'Deck', cards: DECK_CARDS, source: 'bundled' as const },
-      rounds: [
-        { name: 'R1', keep: 2, rank: false },
-        { name: 'R2', keep: 1, rank: true },
-      ],
+      deck: { name: 'Deck', source: 'bundled', cards: Array.from({ length: 5 }, (_, i) => ({ value: `Card${i}`, description: `Desc${i}` })) },
+      rounds: [{ name: 'R1', keep: 2, rank: false }, { name: 'R2', keep: 1, rank: true }],
       theme: { variant: 'default' },
       facilitated: true,
-    },
+    }),
     phase: 'active',
-    participants: {
-      [P1]: { name: 'P1', avatarHue: 1, role: 'facilitator', connected: true, progress: { round: 1, sorted: 0, kept: 0, done: false } },
-      [P2]: { name: 'P2', avatarHue: 2, role: 'participant', connected: true, progress: { round: 1, sorted: 0, kept: 0, done: false } },
-    },
-    reveals: {},
-    spotlight: null,
-    gate: null,
-    processedIntents: {},
-    processedJoins: {},
+    participants: { [P1]: person('P1', 'facilitator'), [P2]: person('P2', 'participant') },
   };
 }
 
-// Small pools so fast-check actually generates replays and cross-participant collisions.
-const intentIdArb = fc.constantFrom('i0', 'i1', 'i2', 'i3', 'i4');
-const participantArb = fc.constantFrom(P1, P2, OUTSIDER);
-const roundArb = fc.integer({ min: 0, max: 3 });
-const cardsArb = fc.subarray(DECK_CARDS, { minLength: 0, maxLength: DECK_CARDS.length });
-
-type ParticipantIntent = Extract<Intent, { participantId: string }>;
-
-const intentArb: fc.Arbitrary<ParticipantIntent> = fc.oneof(
-  fc.record({
-    type: fc.constant('reveal' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    round: roundArb,
-    snapshot: fc.record({ cards: cardsArb, ranked: fc.boolean(), revealedAt: fc.integer() }),
-  }),
-  fc.record({
-    type: fc.constant('unreveal' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    round: roundArb,
-  }),
-  fc.record({
-    type: fc.constant('reportProgress' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    round: roundArb,
-    sorted: fc.nat(),
-    kept: fc.nat(),
-    done: fc.boolean(),
-  }),
-  fc.record({
-    type: fc.constant('setGate' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    round: roundArb,
-  }),
-  fc.record({
-    type: fc.constant('setSpotlight' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    target: fc.oneof(fc.constant(null), participantArb),
-  }),
-  fc.record({
-    type: fc.constant('nudge' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-    text: fc.string({ minLength: 1 }),
-  }),
-  fc.record({
-    type: fc.constant('conclude' as const),
-    intentId: intentIdArb,
-    participantId: participantArb,
-  }),
+const idArb = fc.constantFrom('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003');
+const who = fc.constantFrom(P1, P2, OUTSIDER);
+const round = fc.integer({ min: 1, max: 3 });
+const intentArb: fc.Arbitrary<Intent> = fc.oneof(
+  fc.record({ type: fc.constant('reveal' as const), intentId: idArb, participantId: who, round, snapshot: fc.record({ cards: fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { maxLength: 3 }), ranked: fc.boolean(), revealedAt: fc.integer() }) }),
+  fc.record({ type: fc.constant('unreveal' as const), intentId: idArb, participantId: who, round }),
+  fc.record({ type: fc.constant('reportProgress' as const), intentId: idArb, participantId: who, round, sorted: fc.nat(), kept: fc.nat(), done: fc.boolean() }),
+  fc.record({ type: fc.constant('openRound' as const), intentId: idArb, participantId: who, round }),
+  fc.record({ type: fc.constant('setSpotlight' as const), intentId: idArb, participantId: who, target: fc.oneof(fc.constant(null), who) }),
+  fc.record({ type: fc.constant('nudge' as const), intentId: idArb, participantId: who, text: fc.constant('hi') }),
+  fc.record({ type: fc.constant('setTimer' as const), intentId: idArb, participantId: who, seconds: fc.oneof(fc.constant(null), fc.integer({ min: 1, max: 600 })) }),
+  fc.record({ type: fc.constant('conclude' as const), intentId: idArb, participantId: who }),
 );
 
-describe('applyIntent invariants (property)', () => {
-  it('never violates write-once reveals, keep-count enforcement, idempotency, or reveal-data leakage', () => {
+describe('reducer invariants (property)', () => {
+  it('holds for any sequence of intents', () => {
     fc.assert(
       fc.property(fc.array(intentArb, { minLength: 1, maxLength: 40 }), (intents) => {
-        let state = initialState();
-        const revealed = new Set<string>(); // `${participantId}:${round}` currently revealed
-        const processedKeys = new Set<string>(); // `${participantId}:${intentId}` already applied once
-
+        let state = start();
+        const revealed = new Set<string>();
+        const applied = new Set<string>();
         for (const intent of intents) {
-          const beforeState = state;
-          const dedupeKey = `${intent.participantId}:${intent.intentId}`;
-          const isReplay = processedKeys.has(dedupeKey);
-
-          const result = applyIntent(state, intent);
-
-          if ('rejection' in result) continue;
-
-          if (isReplay) {
-            // Duplicate-intentId idempotency: a replay is a pure no-op on *current* state.
-            expect(result.state).toEqual(beforeState);
-            expect(result.events).toEqual([]);
-            state = result.state;
+          const before = state;
+          const key = `${'participantId' in intent ? intent.participantId : ''}:${intent.intentId}`;
+          const result = applyIntent(state, intent, deps);
+          if ('rejection' in result) {
             continue;
           }
-          processedKeys.add(dedupeKey);
-
+          if (applied.has(key)) {
+            expect(result.state).toBe(before);
+            expect(result.events).toEqual([]);
+            continue;
+          }
+          applied.add(key);
+          const versioned = result.events.filter((e) => e.type === 'state' || e.type === 'patch').length;
+          expect(versioned).toBeLessThanOrEqual(1);
+          expect(result.state.version).toBe(before.version + versioned);
           if (intent.type === 'reveal') {
-            const revealKey = `${intent.participantId}:${intent.round}`;
-            // A genuinely new reveal can never target an already-revealed key (write-once).
-            expect(revealed.has(revealKey)).toBe(false);
-            const roundCfg = beforeState.config.rounds[intent.round - 1];
-            if (roundCfg && roundCfg.keep !== 'any') {
-              expect(intent.snapshot.cards.length).toBe(roundCfg.keep);
-            }
-            revealed.add(revealKey);
+            const k = `${intent.participantId}:${intent.round}`;
+            expect(revealed.has(k)).toBe(false);
+            const cfg = before.config.rounds[intent.round - 1]!;
+            expect(intent.round).toBe(before.config.rounds.length);
+            if (cfg.keep !== 'any') expect(intent.snapshot.cards.length).toBe(cfg.keep);
+            revealed.add(k);
           }
-          if (intent.type === 'unreveal') {
-            revealed.delete(`${intent.participantId}:${intent.round}`);
-          }
-
-          // No event may carry reveal card data for a (participant, round) that isn't
-          // actually revealed right now.
+          if (intent.type === 'unreveal') revealed.delete(`${intent.participantId}:${intent.round}`);
           for (const event of result.events) {
             if (event.type === 'patch' && event.patch.reveals) {
               for (const [pid, byRound] of Object.entries(event.patch.reveals)) {
-                for (const [roundKey, snapshot] of Object.entries(byRound ?? {})) {
-                  if (snapshot) {
-                    expect(revealed.has(`${pid}:${roundKey}`)).toBe(true);
-                  }
-                }
+                for (const r of Object.keys(byRound ?? {})) expect(revealed.has(`${pid}:${r}`)).toBe(true);
               }
             }
           }
-
           state = result.state;
         }
-        return true;
       }),
       { numRuns: 300 },
     );

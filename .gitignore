@@ -32,3 +32,6 @@ skills-lock.json
 
 # Agent-Native visual docs: local bridge token, never commit
 .agent-native/**/.plan-url
+
+# sample-look builds (published separately)
+dist-samples/

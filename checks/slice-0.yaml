@@ -1,0 +1,62 @@
+# Slice 0 checks, locked by David on Dec 13, 2026.
+# Source: plan Doc "Values card sort: critique and rebuild plan", section "Slice 0 checks (locked Dec 13)".
+# The text of each check is copied word for word. Changing any of it needs David's yes and a new lock
+# (see checks/LOCK.json and scripts/verify-lock.mjs).
+slice: 0
+locked_on: 2026-12-13
+locked_by: David
+checks:
+  - id: F1
+    check: "Three sample styles show the same two screens with real deck text: a card being sorted at phone size (390 × 844) and the reveal wall at laptop size (1440 × 900), showing shared final cards with their summaries. Only the theme differs between them"
+    proven_by: "Screenshots of all six in Chromium and WebKit; token lint passes"
+  - id: F2
+    check: "Every text and background pair in each sample meets AA contrast"
+    proven_by: "Unit test over each style's colour pairs"
+  - id: F3
+    check: "The samples open from a preview link on your phone, no sign-in needed"
+    proven_by: "Critic opens the link in mobile WebKit; you open it on your phone"
+  - id: F4
+    check: "You pick one style; its screens are saved as reference images and the other styles are removed"
+    proven_by: "Your pick in this thread; reference files in the repo"
+  - id: F5
+    check: "Later screens are compared to the reference images and fail on a visible drift"
+    proven_by: "Visual diff test; proven by changing one theme colour and watching it fail"
+  - id: F6
+    check: "Every cell of the intent by phase table is in code, including that opening a round is refused in peer games"
+    proven_by: "Generated test covering all 44 cells (11 table rows × 4 phases)"
+  - id: F7
+    check: "Each player screen (landing, join, lobby, round, reflection, trim, rank, result, wall) comes from one player state; no screen reads a separate saved flag"
+    proven_by: "Unit test mapping each state to exactly one screen, plus a lint rule"
+  - id: F8
+    check: "Every message is checked against its schema on both ends; a client that misses an update asks for a full snapshot"
+    proven_by: "Unit test: an update two versions ahead triggers a snapshot request"
+  - id: F9
+    check: "The README's commands alone build and start the app on one address that serves the page, the API and the live connection"
+    proven_by: "Critic follows the README in a clean container"
+  - id: F10
+    check: "Starting without the token secret stops with a message naming the missing setting and how to fix it"
+    proven_by: "Unit test plus a manual start"
+  - id: F11
+    check: "Every pull request runs typecheck, lint, token lint, unit tests and browser tests on desktop Chrome, desktop Safari and iPhone Safari"
+    proven_by: "CI run showing all three browser projects green"
+  - id: F12
+    check: "Journey tests can't take shortcuts: any journey test that uses a test hook, calls the API directly or presses a dev-only button fails the lint"
+    proven_by: "A test file that breaks the rule, and the lint failing on it"
+  - id: F13
+    check: "Approved checks and journey tests are locked: a change to them without your approval fails CI, and the builder is blocked from editing them"
+    proven_by: "A deliberate edit attempt, blocked by the hook and failed by CI"
+  - id: F14
+    check: "Two browsers open the app, one creates a session through the real landing page, the other joins by code, and each sees the other's name in the lobby within 2 s"
+    proven_by: "Browser test with two contexts, Chrome and Safari"
+  - id: F15
+    check: "A preview build runs on your Cloudflare account and the same two-browser test passes against it"
+    proven_by: "Preview link plus the test run; setting this up on your account waits for your yes"
+  - id: F16
+    check: "The critic catches at least 7 of 8 real v2 bugs, run blind on v2 checked out just before each fix, and flags at most 1 false failure on 2 clean v2 builds"
+    proven_by: "Eight verdicts with repro steps, scored against the known fixes"
+  - id: F17
+    check: "Every critic pass has evidence; a verdict with a pass and no screenshot, trace or steps is rejected"
+    proven_by: "A verdict checker script, proven on a bad sample"
+  - id: F18
+    check: "The critic can't change code"
+    proven_by: "Its permissions block an edit, shown in its log"

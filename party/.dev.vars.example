@@ -1,1 +1,4 @@
+# Easiest: run `pnpm secret:local`, which writes party/.dev.vars with a random value.
+# Or copy this file to party/.dev.vars and replace the value with a long random string, for example the
+# output of: node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"
 SESSION_TOKEN_SECRET=replace-with-a-long-random-value

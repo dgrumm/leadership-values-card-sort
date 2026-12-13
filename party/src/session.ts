@@ -1,27 +1,32 @@
 import { Server } from 'partyserver';
 import type { Connection, WSMessage } from 'partyserver';
-import { IntentSchema, applyIntent, type Event, type GameConfig, type SessionState } from '@values-cards/shared';
+import {
+  ClientMessageSchema,
+  IntentSchema,
+  ServerMessageSchema,
+  applyIntent,
+  expire,
+  initialSession,
+  type Event,
+  type GameConfig,
+  type ServerMessage,
+  type SessionState,
+} from '@values-cards/shared';
 import { mintParticipantToken, verifyCreatorToken, verifyParticipantToken } from './token';
+import type { Env } from './env';
+
+export type { Env };
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-
-export interface Env {
-  Session: DurableObjectNamespace<SessionServer>;
-  SESSION_TOKEN_SECRET: string;
-  /** `'true'` only under `wrangler dev` / the e2e harness — exposes the read-only state
-   *  dump route used to prove invariant 1 against real persisted storage. Never set in
-   *  production; see the guard in `index.ts`. */
-  DEV_STATE_DUMP?: string;
-}
 
 interface ConnState {
   participantId?: string;
 }
 
 /**
- * The single writer for a session: hosts the `shared/` reducer (`applyIntent`) and adds
- * only what the reducer can't own — transport (WebSocket hibernation), auth (token
- * mint/verify), persistence (checkpoint on every accepted mutation), and expiry (24h alarm).
+ * The single writer for a session. Hosts the shared reducer and adds only what it can't
+ * own: transport, auth, persistence, versions and expiry. Every message is checked against
+ * its schema on the way in and on the way out (F8).
  */
 export class SessionServer extends Server<Env> {
   static override options = { hibernate: true };
@@ -32,167 +37,104 @@ export class SessionServer extends Server<Env> {
     this.session = (await this.ctx.storage.get<SessionState>('state')) ?? null;
   }
 
-  /** Non-WebSocket requests: only the Worker's internal "create this session" call. */
   override async onRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/internal/init') {
       if (this.session) return new Response('session code already in use', { status: 409 });
-      const { config } = (await request.json()) as { config: GameConfig };
-      const initial: SessionState = {
-        code: this.name,
-        config,
-        phase: 'lobby',
-        participants: {},
-        reveals: {},
-        spotlight: null,
-        gate: null,
-        processedIntents: {},
-        processedJoins: {},
-      };
-      this.session = initial;
-      await this.ctx.storage.put('state', initial);
+      const { code, config } = (await request.json()) as { code: string; config: GameConfig };
+      this.session = initialSession(code, config);
+      await this.ctx.storage.put('state', this.session);
       await this.ctx.storage.setAlarm(Date.now() + SESSION_TTL_MS);
       return new Response(null, { status: 201 });
-    }
-    // Test/dev-only storage dump (spec 02.1's privacy E2E): proves invariant 1 against the
-    // DO's *actual persisted storage*, not just the events it happened to broadcast. Read-only,
-    // no auth — same trust boundary as `/internal/init`, only ever reachable from the Worker.
-    if (request.method === 'GET' && url.pathname === '/internal/dump') {
-      return Response.json(this.session);
     }
     return new Response('not found', { status: 404 });
   }
 
   override onConnect(connection: Connection<ConnState>): void {
     if (!this.session) {
-      this.sendError(connection, 'not_found', 'unknown or expired session code');
+      this.send(connection, { type: 'error', code: 'NOT_FOUND', message: 'unknown or expired session code' });
       connection.close(1008, 'not_found');
     }
   }
 
   override async onMessage(connection: Connection<ConnState>, raw: WSMessage): Promise<void> {
     if (!this.session) return;
-
-    let payload: unknown;
+    let json: unknown;
     try {
-      payload = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw as ArrayBuffer));
+      json = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw as ArrayBuffer));
     } catch {
-      this.sendError(connection, 'invalid_message', 'message must be JSON');
-      return;
+      return this.send(connection, { type: 'error', code: 'INVALID_MESSAGE', message: 'message must be JSON' });
     }
-    if (typeof payload !== 'object' || payload === null) {
-      this.sendError(connection, 'invalid_message', 'message must be a JSON object');
-      return;
+    const message = ClientMessageSchema.safeParse(json);
+    if (!message.success) return this.send(connection, { type: 'error', code: 'INVALID_MESSAGE', message: message.error.message });
+
+    if (message.data.type === 'resync') {
+      return this.send(connection, { type: 'state', version: this.session.version, state: this.session });
     }
 
-    // `token` (participantToken) and `creatorToken` are transport/auth concerns, not part of
-    // the reducer's Intent shape (IntentSchema is a strictObject) — strip them before parsing.
-    const record = payload as Record<string, unknown>;
-    const token = record.token;
-    const creatorToken = record.creatorToken;
-    const rest: Record<string, unknown> = { ...record };
-    delete rest.token;
-    delete rest.creatorToken;
-    // A client cannot claim the facilitator role: `isCreator` is only ever set here, from a
-    // verified HMAC. Any client-supplied value is discarded.
-    delete rest.isCreator;
-    let intentInput: Record<string, unknown> = rest;
-
+    const { token, creatorToken, ...rest } = message.data as Record<string, unknown>;
+    delete rest.isCreator; // only a verified creator token can make a facilitator
+    delete rest.participantId; // only a verified participant token says who you are
+    const secret = this.env.SESSION_TOKEN_SECRET as string;
+    let input: Record<string, unknown> = rest;
     if (rest.type === 'join') {
-      const isCreator =
-        typeof creatorToken === 'string' &&
-        (await verifyCreatorToken(this.env.SESSION_TOKEN_SECRET, this.session.code, creatorToken));
-      if (isCreator) {
-        intentInput = { ...rest, isCreator: true };
-      }
+      if (typeof creatorToken === 'string' && (await verifyCreatorToken(secret, this.session.code, creatorToken))) input = { ...rest, isCreator: true };
     } else {
-      if (typeof token !== 'string') {
-        this.sendError(connection, 'auth', 'participantToken required');
-        return;
-      }
-      const participantId = await verifyParticipantToken(this.env.SESSION_TOKEN_SECRET, this.session.code, token);
-      if (!participantId) {
-        this.sendError(connection, 'auth', 'invalid participant token');
-        return;
-      }
-      intentInput = { ...rest, participantId };
+      const participantId = typeof token === 'string' ? await verifyParticipantToken(secret, this.session.code, token) : null;
+      if (!participantId) return this.send(connection, { type: 'error', code: 'AUTH', message: 'a valid participant token is required' });
+      input = { ...rest, participantId };
     }
 
-    const parsedIntent = IntentSchema.safeParse(intentInput);
-    if (!parsedIntent.success) {
-      this.sendError(connection, 'invalid_intent', parsedIntent.error.message);
-      return;
-    }
-    const intent = parsedIntent.data;
+    const intent = IntentSchema.safeParse(input);
+    if (!intent.success) return this.send(connection, { type: 'error', code: 'INVALID_INTENT', message: intent.error.message });
 
     const before = this.session;
-    const result = applyIntent(before, intent);
-    if ('rejection' in result) {
-      this.sendError(connection, result.rejection.code, result.rejection.message);
-      return;
-    }
-
-    const changed = result.state !== before;
+    const result = applyIntent(before, intent.data);
+    if ('rejection' in result) return this.send(connection, { type: 'error', ...result.rejection });
     this.session = result.state;
-    if (changed) {
-      await this.ctx.storage.put('state', this.session);
-    }
+    if (result.state !== before) await this.ctx.storage.put('state', this.session);
 
-    if (intent.type === 'join') {
-      const participantId = this.session.processedJoins[intent.intentId];
-      if (participantId) {
-        connection.setState({ participantId });
-        const participantToken = await mintParticipantToken(this.env.SESSION_TOKEN_SECRET, this.session.code, participantId);
-        connection.send(JSON.stringify({ type: 'welcome', participantId, participantToken }));
-      }
-    } else if (intent.type === 'rejoin') {
-      connection.setState({ participantId: intent.participantId });
-      // Tenet 6 (reconnect = resync) is a per-socket concern, not a per-state-change one:
-      // this socket needs the full snapshot regardless of whether the session mutated. A
-      // replayed rejoin intentId — exactly what an idempotent reconnect retry looks like
-      // after a dropped socket — is a correct no-op in the reducer and emits no events, so
-      // relying on the broadcast below would leave the reconnecting client hanging forever.
-      connection.send(JSON.stringify({ type: 'state', state: this.session } satisfies Event));
+    if (intent.data.type === 'join') {
+      const participantId = this.session.processedJoins[intent.data.intentId] as string;
+      connection.setState({ participantId });
+      this.send(connection, { type: 'welcome', participantId, participantToken: await mintParticipantToken(secret, this.session.code, participantId) });
     }
-
-    if (changed) {
-      // The rejoining socket already got its snapshot directly above; excluding it here
-      // avoids sending the same full state twice. Invariant 5 is unaffected — a replayed
-      // intent still mutates nothing and still broadcasts nothing to anyone else.
-      const without = intent.type === 'rejoin' ? [connection.id] : [];
-      for (const event of result.events) {
-        this.broadcast(JSON.stringify(event), without);
-      }
+    if (intent.data.type === 'join' || intent.data.type === 'rejoin') {
+      if (intent.data.type === 'rejoin') connection.setState({ participantId: intent.data.participantId });
+      // Reconnect means resync: this socket gets the full snapshot, replay or not.
+      this.send(connection, { type: 'state', version: this.session.version, state: this.session });
     }
+    for (const event of result.events) this.broadcastEvent(event, this.session.version);
   }
 
   override async onClose(connection: Connection<ConnState>): Promise<void> {
     const participantId = connection.state?.participantId;
-    if (!this.session || !participantId) return;
-    const participant = this.session.participants[participantId];
-    if (!participant || !participant.connected) return;
-
+    const participant = participantId ? this.session?.participants[participantId] : undefined;
+    if (!this.session || !participantId || !participant?.connected) return;
     const updated = { ...participant, connected: false };
-    this.session = {
-      ...this.session,
-      participants: { ...this.session.participants, [participantId]: updated },
-    };
+    this.session = { ...this.session, version: this.session.version + 1, participants: { ...this.session.participants, [participantId]: updated } };
     await this.ctx.storage.put('state', this.session);
-    this.broadcast(
-      JSON.stringify({ type: 'patch', patch: { participants: { [participantId]: updated } } } satisfies Event),
-    );
+    this.broadcastEvent({ type: 'patch', patch: { participants: { [participantId]: updated } } }, this.session.version);
   }
 
   override async onAlarm(): Promise<void> {
+    if (!this.session) return;
+    // Keep only a tombstone (code + phase) so late messages get a clear "expired".
+    this.session = expire(this.session);
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put('state', this.session);
     for (const connection of this.getConnections<ConnState>()) {
-      connection.send(JSON.stringify({ type: 'error', code: 'expired', message: 'session expired' } satisfies Event));
+      this.send(connection, { type: 'error', code: 'EXPIRED', message: 'this session has expired' });
       connection.close(1008, 'expired');
     }
-    await this.ctx.storage.deleteAll();
-    this.session = null;
   }
 
-  private sendError(connection: Connection, code: string, message: string): void {
-    connection.send(JSON.stringify({ type: 'error', code, message } satisfies Event));
+  private broadcastEvent(event: Event, version: number): void {
+    const message: ServerMessage = event.type === 'nudge' ? event : event.type === 'state' ? { type: 'state', version, state: event.state } : { type: 'patch', version, patch: event.patch };
+    this.broadcast(JSON.stringify(ServerMessageSchema.parse(message)));
+  }
+
+  private send(connection: Connection, message: ServerMessage): void {
+    connection.send(JSON.stringify(ServerMessageSchema.parse(message)));
   }
 }

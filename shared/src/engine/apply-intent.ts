@@ -1,6 +1,7 @@
-import type { Intent, Event } from '../schemas/messages.js';
-import type { Participant, SessionState } from '../schemas/session.js';
+import type { Event, Intent } from '../schemas/messages.js';
+import type { Participant, SessionPhase, SessionState } from '../schemas/session.js';
 import { PROCESSED_INTENTS_CAP } from '../schemas/session.js';
+import { INTENT_TABLE, canMovePhase, rowFor } from '../protocol/intent-table.js';
 
 export interface Rejection {
   code: string;
@@ -12,248 +13,183 @@ export type ApplyIntentResult = { state: SessionState; events: Event[] } | { rej
 export interface ApplyIntentDeps {
   /** Overridable for deterministic tests; defaults to a real UUID. */
   newParticipantId: () => string;
+  /** Injectable clock for timers and the simulation. */
+  now: () => number;
 }
 
-const defaultDeps: ApplyIntentDeps = { newParticipantId: () => crypto.randomUUID() };
+const defaultDeps: ApplyIntentDeps = { newParticipantId: () => crypto.randomUUID(), now: () => Date.now() };
 
-function reject(code: string, message: string): ApplyIntentResult {
+const MESSAGES: Record<string, string> = {
+  NOT_STARTED: 'the game has not started yet',
+  LOCKED: 'the game has started, so its setup is locked',
+  STARTED: 'the game has already started',
+  CONCLUDED: 'this session has concluded',
+  EXPIRED: 'this session has expired',
+  NO_REVEALS: 'nobody has shared yet',
+  FORBIDDEN: 'only the facilitator can do that',
+};
+
+function reject(code: string, message = MESSAGES[code] ?? code): ApplyIntentResult {
   return { rejection: { code, message } };
 }
 
-function ok(state: SessionState, events: Event[] = []): ApplyIntentResult {
-  return { state, events };
+/** An accepted change: bump the version once, alongside the one versioned event. */
+function changed(state: SessionState, versioned: Event, extra: Event[] = []): ApplyIntentResult {
+  return { state: { ...state, version: state.version + 1 }, events: [versioned, ...extra] };
 }
 
-/** Records intentId in the participant's bounded LRU (mutates a cloned array in place). */
 function recordProcessed(state: SessionState, participantId: string, intentId: string): SessionState {
   const existing = state.processedIntents[participantId] ?? [];
-  const updated = [...existing, intentId].slice(-PROCESSED_INTENTS_CAP);
   return {
     ...state,
-    processedIntents: { ...state.processedIntents, [participantId]: updated },
+    processedIntents: { ...state.processedIntents, [participantId]: [...existing, intentId].slice(-PROCESSED_INTENTS_CAP) },
   };
 }
 
-function alreadyProcessed(state: SessionState, participantId: string, intentId: string): boolean {
-  return (state.processedIntents[participantId] ?? []).includes(intentId);
-}
-
-/** Records a join intentId -> minted participantId, bounded like the per-participant LRU. */
 function recordJoin(state: SessionState, intentId: string, participantId: string): SessionState {
-  const entries = [...Object.entries(state.processedJoins), [intentId, participantId] as const].slice(
-    -PROCESSED_INTENTS_CAP,
-  );
+  const entries = [...Object.entries(state.processedJoins), [intentId, participantId] as const].slice(-PROCESSED_INTENTS_CAP);
   return { ...state, processedJoins: Object.fromEntries(entries) };
 }
 
-function requireParticipant(state: SessionState, participantId: string): Participant | undefined {
-  return state.participants[participantId];
+function withPhase(state: SessionState, phase: SessionPhase): SessionState {
+  if (!canMovePhase(state.phase, phase)) throw new Error(`illegal phase move ${state.phase} -> ${phase}`);
+  return { ...state, phase };
 }
 
 /**
- * The session DO's reducer. Pure: given the same state + intent (+ deps), always
- * produces the same result. `deps.newParticipantId` is the only side-channel,
- * needed because `join` mints a new opaque identity the caller can't supply.
+ * The session's one writer. Pure: same state + intent + deps gives the same result.
+ * Order: replays are no-ops, then the intent-by-phase table decides, then the rules
+ * inside an allowed cell.
  */
 export function applyIntent(state: SessionState, intent: Intent, deps: ApplyIntentDeps = defaultDeps): ApplyIntentResult {
-  // Idempotency: a replayed intentId is a no-op returning the *current* state and no
-  // events. `join` has no participantId yet (the reducer mints one), so it's deduped
-  // separately via `processedJoins` inside the 'join' case below.
-  if (intent.type !== 'join' && alreadyProcessed(state, intent.participantId, intent.intentId)) {
-    return ok(state, []);
+  if (intent.type === 'join' ? intent.intentId in state.processedJoins : (state.processedIntents[intent.participantId] ?? []).includes(intent.intentId)) {
+    return { state, events: [] };
+  }
+
+  const cell = INTENT_TABLE[rowFor(intent.type)][state.phase];
+  if ('reject' in cell) return reject(cell.reject);
+
+  let actor: Participant | undefined;
+  if (intent.type !== 'join') {
+    actor = state.participants[intent.participantId];
+    if (!actor) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
+    if (cell.allow === 'facilitator' && actor.role !== 'facilitator') return reject('FORBIDDEN');
   }
 
   switch (intent.type) {
     case 'join': {
-      // Idempotency: a replayed join intentId is a no-op on current state — it must never
-      // mint a second participant (e.g. a second facilitator) for a retried ack.
-      if (intent.intentId in state.processedJoins) {
-        return ok(state, []);
-      }
-      if (state.phase === 'concluded') {
-        return reject('SESSION_CONCLUDED', 'cannot join a concluded session');
-      }
       const participantId = deps.newParticipantId();
-      // Facilitator iff the DO verified a `creatorToken` — NOT join order. Whoever creates the
-      // session owns it, even if a participant races them to the first join (spec 01.1).
+      const startRound = state.config.facilitated ? state.openRound : 1;
       const participant: Participant = {
         name: intent.name,
         avatarHue: hueFromId(participantId),
         role: intent.isCreator === true ? 'facilitator' : 'participant',
         connected: true,
-        progress: { round: 1, sorted: 0, kept: 0, done: false },
+        progress: { round: state.phase === 'active' ? startRound : 1, sorted: 0, kept: 0, done: false },
       };
-      const next: SessionState = recordJoin(
-        {
-          ...state,
-          participants: { ...state.participants, [participantId]: participant },
-        },
-        intent.intentId,
-        participantId,
-      );
-      return ok(next, [{ type: 'state', state: next }]);
+      const next = recordJoin({ ...state, participants: { ...state.participants, [participantId]: participant } }, intent.intentId, participantId);
+      return changed(next, { type: 'patch', patch: { participants: { [participantId]: participant } } });
     }
 
     case 'rejoin': {
-      const existing = requireParticipant(state, intent.participantId);
-      if (!existing) {
-        return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      }
-      const next = recordProcessed(
-        {
-          ...state,
-          participants: {
-            ...state.participants,
-            [intent.participantId]: { ...existing, connected: true },
-          },
-        },
-        intent.participantId,
-        intent.intentId,
-      );
-      return ok(next, [{ type: 'state', state: next }]);
+      const updated = { ...actor!, connected: true };
+      const next = recordProcessed({ ...state, participants: { ...state.participants, [intent.participantId]: updated } }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { participants: { [intent.participantId]: updated } } });
     }
 
     case 'updateConfig': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      if (participant.role !== 'facilitator') return reject('FORBIDDEN', 'only the facilitator can update config');
-      if (state.phase !== 'lobby') return reject('LOCKED', 'config can only change in the lobby');
       const next = recordProcessed({ ...state, config: intent.config }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { config: next.config } }]);
+      return changed(next, { type: 'patch', patch: { config: intent.config } });
     }
 
     case 'startGame': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      // A facilitated game only the facilitator can kick off; a non-facilitated (peer) game
-      // is a group activity with no single owner, so any participant may start it (02.1).
-      if (state.config.facilitated && participant.role !== 'facilitator') {
-        return reject('FORBIDDEN', 'only the facilitator can start the game');
-      }
-      if (state.phase !== 'lobby') return reject('LOCKED', 'game already started');
-      const next = recordProcessed({ ...state, phase: 'active' as const }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { phase: next.phase } }]);
+      const next = recordProcessed(withPhase(state, 'active'), intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { phase: 'active' } });
     }
 
     case 'reportProgress': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
       const progress = { round: intent.round, sorted: intent.sorted, kept: intent.kept, done: intent.done };
-      const next = recordProcessed(
-        {
-          ...state,
-          participants: {
-            ...state.participants,
-            [intent.participantId]: { ...participant, progress },
-          },
-        },
-        intent.participantId,
-        intent.intentId,
-      );
-      return ok(next, [
-        { type: 'patch', patch: { participants: { [intent.participantId]: { ...participant, progress } } } },
-      ]);
+      const updated = { ...actor!, progress };
+      const next = recordProcessed({ ...state, participants: { ...state.participants, [intent.participantId]: updated } }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { participants: { [intent.participantId]: updated } } });
     }
 
     case 'reveal': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      const roundCfg = state.config.rounds[intent.round - 1];
-      if (!roundCfg) return reject('INVALID_ROUND', 'no such round in this config');
-      if (state.gate && intent.round > state.gate.openRound) {
-        return reject('GATE_CLOSED', 'this round has not been opened by the facilitator yet');
+      const { rounds, deck } = state.config;
+      if (intent.round !== rounds.length) return reject('FINAL_ROUND_ONLY', 'only the final round can be shared');
+      const roundCfg = rounds[intent.round - 1]!;
+      const mine = state.reveals[intent.participantId] ?? {};
+      if (mine[intent.round]) return reject('ALREADY_REVEALED', 'already shared (write-once; un-share first)');
+      const cards = intent.snapshot.cards;
+      if (roundCfg.keep !== 'any' && cards.length !== roundCfg.keep) {
+        return reject('KEEP_COUNT_MISMATCH', `expected exactly ${roundCfg.keep} cards, got ${cards.length}`);
       }
-      const existingForParticipant = state.reveals[intent.participantId] ?? {};
-      if (existingForParticipant[intent.round]) {
-        return reject('ALREADY_REVEALED', 'this round has already been revealed (write-once)');
+      if (cards.length === 0 || cards.some((i) => i >= deck.cards.length) || new Set(cards).size !== cards.length) {
+        return reject('UNKNOWN_CARD', "shared cards must be distinct cards from this game's deck");
       }
-      const expectedCount = roundCfg.keep === 'any' ? undefined : roundCfg.keep;
-      if (expectedCount !== undefined && intent.snapshot.cards.length !== expectedCount) {
-        return reject('KEEP_COUNT_MISMATCH', `expected exactly ${expectedCount} cards, got ${intent.snapshot.cards.length}`);
-      }
-      if (expectedCount === undefined && intent.snapshot.cards.length > state.config.deck.cards.length) {
-        return reject('KEEP_COUNT_MISMATCH', 'more cards revealed than exist in the deck');
-      }
-      if (intent.snapshot.ranked !== roundCfg.rank) {
-        return reject('RANK_MISMATCH', `this round's ranked flag must be ${roundCfg.rank}`);
-      }
-      const deckValues = new Set(state.config.deck.cards.map((card) => card.value));
-      if (!intent.snapshot.cards.every((card) => deckValues.has(card.value))) {
-        return reject('UNKNOWN_CARD', 'revealed cards must exist in this game\'s deck');
-      }
-      const reveals = {
-        ...state.reveals,
-        [intent.participantId]: { ...existingForParticipant, [intent.round]: intent.snapshot },
-      };
+      if (intent.snapshot.ranked !== roundCfg.rank) return reject('RANK_MISMATCH', `this round's ranked flag must be ${roundCfg.rank}`);
+      const reveals = { ...state.reveals, [intent.participantId]: { ...mine, [intent.round]: intent.snapshot } };
       const next = recordProcessed({ ...state, reveals }, intent.participantId, intent.intentId);
-      return ok(next, [
-        { type: 'patch', patch: { reveals: { [intent.participantId]: { [intent.round]: intent.snapshot } } } },
-      ]);
+      return changed(next, { type: 'patch', patch: { reveals: { [intent.participantId]: reveals[intent.participantId]! } } });
     }
 
     case 'unreveal': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      const existingForParticipant = state.reveals[intent.participantId] ?? {};
-      const rest = { ...existingForParticipant };
+      const rest = { ...(state.reveals[intent.participantId] ?? {}) };
       delete rest[intent.round];
-      const reveals = { ...state.reveals, [intent.participantId]: rest };
-      const next = recordProcessed({ ...state, reveals }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { reveals: { [intent.participantId]: rest } } }]);
+      const spotlight = state.spotlight === intent.participantId && Object.keys(rest).length === 0 ? null : state.spotlight;
+      const next = recordProcessed({ ...state, spotlight, reveals: { ...state.reveals, [intent.participantId]: rest } }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { reveals: { [intent.participantId]: rest }, spotlight } });
     }
 
     case 'nudge': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      if (participant.role !== 'facilitator') return reject('FORBIDDEN', 'only the facilitator can nudge');
-      const next = recordProcessed(state, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'nudge', text: intent.text }]);
+      // Transient: no shared state changes, so no version bump.
+      return { state: recordProcessed(state, intent.participantId, intent.intentId), events: [{ type: 'nudge', text: intent.text }] };
     }
 
-    case 'setGate': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      if (participant.role !== 'facilitator') return reject('FORBIDDEN', 'only the facilitator can set the gate');
-      const gate = { openRound: intent.round };
-      const next = recordProcessed({ ...state, gate }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { gate } }]);
+    case 'setTimer': {
+      const timer = intent.seconds === null ? null : { endsAt: deps.now() + intent.seconds * 1000 };
+      const next = recordProcessed({ ...state, timer }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { timer } });
+    }
+
+    case 'openRound': {
+      if (!state.config.facilitated) return reject('PEER_GAME', 'rounds open on their own in peer games');
+      if (intent.round <= state.openRound || intent.round > state.config.rounds.length) {
+        return reject('INVALID_ROUND', 'that round is already open or does not exist');
+      }
+      const next = recordProcessed({ ...state, openRound: intent.round }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { openRound: intent.round } });
     }
 
     case 'setSpotlight': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      // The wall (spec 02.3) is read-only once the facilitator concludes — the DO is the
-      // one writer (tenet 1), so this is enforced here, not just by a disabled client control.
-      if (state.phase === 'concluded') {
-        return reject('SESSION_CONCLUDED', 'this session has concluded; the wall is read-only');
-      }
-      const spotlightingSelf = intent.target === intent.participantId;
-      // Releasing (`target: null`) is the mirror of self-spotlighting, not "spotlighting
-      // someone else" — the owner of the current spotlight may always clear it (spec
-      // 02.3: "facilitator or the owner, for self-spotlight, releases with null").
-      const releasingOwnSpotlight = intent.target === null && state.spotlight === intent.participantId;
-      if (!spotlightingSelf && !releasingOwnSpotlight && participant.role !== 'facilitator') {
-        return reject('FORBIDDEN', 'only the facilitator can spotlight another participant');
-      }
-      const next = recordProcessed({ ...state, spotlight: intent.target }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { spotlight: next.spotlight } }]);
+      const target = intent.target;
+      const isFacilitator = actor!.role === 'facilitator';
+      const ownPlaque = target === intent.participantId || (target === null && state.spotlight === intent.participantId);
+      if (!isFacilitator && !ownPlaque) return reject('FORBIDDEN', 'you can only spotlight your own plaque');
+      if (target !== null && Object.keys(state.reveals[target] ?? {}).length === 0) return reject('NO_REVEALS', 'that person has not shared');
+      const next = recordProcessed({ ...state, spotlight: target }, intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { spotlight: target } });
     }
 
     case 'conclude': {
-      const participant = requireParticipant(state, intent.participantId);
-      if (!participant) return reject('UNKNOWN_PARTICIPANT', 'no participant with that id');
-      if (participant.role !== 'facilitator') return reject('FORBIDDEN', 'only the facilitator can conclude');
-      const next = recordProcessed({ ...state, phase: 'concluded' as const }, intent.participantId, intent.intentId);
-      return ok(next, [{ type: 'patch', patch: { phase: next.phase } }]);
+      const next = recordProcessed(withPhase(state, 'concluded'), intent.participantId, intent.intentId);
+      return changed(next, { type: 'patch', patch: { phase: 'concluded' } });
     }
   }
 }
 
-/** Deterministic 0-359 hue from a UUID — a label-safe avatar color, not identity. */
+/** What's left of a session once its 24 hours are up: the code and the phase, nothing personal. */
+export function expire(state: SessionState): SessionState {
+  return { ...withPhase(state, 'expired'), version: state.version + 1, participants: {}, reveals: {}, spotlight: null, timer: null, processedIntents: {}, processedJoins: {} };
+}
+
+export function initialSession(code: string, config: SessionState['config']): SessionState {
+  return { code, version: 0, config, phase: 'lobby', participants: {}, reveals: {}, spotlight: null, openRound: 1, timer: null, processedIntents: {}, processedJoins: {} };
+}
+
+/** Deterministic 0-359 hue from a UUID: a label-safe avatar colour, not identity. */
 function hueFromId(id: string): number {
   let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
   return hash % 360;
 }
