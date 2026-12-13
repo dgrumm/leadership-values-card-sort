@@ -9,6 +9,8 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const PORT = 8788;
 const TEST_SECRET = 'e2e-only-secret-not-for-real-sessions';
+// PREVIEW_URL points the tests at a deployed preview instead of a local server (F15).
+const PREVIEW_URL = process.env['PREVIEW_URL'];
 
 export default defineConfig({
   testDir: './e2e',
@@ -18,11 +20,11 @@ export default defineConfig({
   workers: process.env['CI'] ? 2 : 4,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: PREVIEW_URL ?? `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
+  webServer: PREVIEW_URL ? undefined : {
     command: `pnpm build && pnpm --filter @values-cards/party exec wrangler dev --port ${PORT} --var SESSION_TOKEN_SECRET:${TEST_SECRET}`,
     url: `http://localhost:${PORT}/api/health`,
     reuseExistingServer: false,

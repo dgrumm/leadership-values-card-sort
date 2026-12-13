@@ -1,0 +1,38 @@
+name: Preview check
+
+# F15: runs the locked lobby journey (F14) against a deployed preview, in desktop Chrome,
+# desktop Safari and iPhone Safari. Start it by hand with the preview's address.
+on:
+  workflow_dispatch:
+    inputs:
+      preview_url:
+        description: Preview address, for example https://values-cards.example.workers.dev
+        required: true
+
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify:lock
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Lobby journey against the preview
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          curl -fsS "$PREVIEW_URL/api/health"
+          pnpm exec playwright test e2e/journeys
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-check-report
+          path: playwright-report/
+          retention-days: 14
