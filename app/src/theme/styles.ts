@@ -1,11 +1,13 @@
 /**
- * The three sample styles for slice 0 (F1). Only these values differ between them; every
- * screen and component is the same. After David picks one (F4) the other two are deleted.
+ * The app's look. Slice 0 showed three sample styles (F1); David picked Evening on Dec 14 and
+ * the other two were removed (F4). They are in git history (commit 3895f14) and may come back
+ * as choices in a later slice, after the 12-player test: a style is just one more entry here,
+ * so every colour, font and radius must keep coming from these tokens.
  *
  * This file is the single source of truth: the runtime sets these as CSS variables, and
  * styles.test.ts checks every text and background pair against WCAG AA (F2).
  */
-export const STYLE_NAMES = ['notebook', 'evening', 'studio'] as const;
+export const STYLE_NAMES = ['evening'] as const;
 export type StyleName = (typeof STYLE_NAMES)[number];
 
 export interface StyleTokens {
@@ -34,30 +36,6 @@ export interface StyleTokens {
 }
 
 export const STYLES: Record<StyleName, StyleTokens> = {
-  notebook: {
-    label: 'Notebook',
-    blurb: 'Warm paper and ink. Quiet and personal, like writing in a journal.',
-    colors: {
-      bg: '#F5EFE4',
-      surface: '#FFFCF6',
-      surfaceRaised: '#FFFFFF',
-      ink: '#2A251F',
-      inkMuted: '#6B6157',
-      accent: '#9C4221',
-      accentInk: '#FFFCF6',
-      keep: '#2F5D50',
-      keepInk: '#FFFCF6',
-      border: '#DCD1BF',
-      focus: '#1F5FAD',
-      highlight: '#F1E3C8',
-    },
-    fontDisplay: '"Fraunces", Georgia, serif',
-    fontBody: '"Geist Sans", system-ui, sans-serif',
-    displayWeight: '600',
-    radiusCard: '14px',
-    radiusControl: '999px',
-    shadowCard: '0 1px 0 rgb(42 37 31 / 6%), 0 12px 32px rgb(42 37 31 / 12%)',
-  },
   evening: {
     label: 'Evening',
     blurb: 'Deep blue dusk with warm amber light. Calm, close and easy on the eyes on a video call.',
@@ -81,30 +59,6 @@ export const STYLES: Record<StyleName, StyleTokens> = {
     radiusCard: '20px',
     radiusControl: '14px',
     shadowCard: '0 0 0 1px rgb(255 255 255 / 6%), 0 18px 40px rgb(0 0 0 / 45%)',
-  },
-  studio: {
-    label: 'Studio',
-    blurb: 'Crisp white, strong type and one bold colour. Clear on a projector across a room.',
-    colors: {
-      bg: '#F4F4F2',
-      surface: '#FFFFFF',
-      surfaceRaised: '#FFFFFF',
-      ink: '#141416',
-      inkMuted: '#55555C',
-      accent: '#0B6E66',
-      accentInk: '#FFFFFF',
-      keep: '#14141A',
-      keepInk: '#FFFFFF',
-      border: '#D9D9DE',
-      focus: '#C2410C',
-      highlight: '#E3F1EF',
-    },
-    fontDisplay: '"Geist Sans", system-ui, sans-serif',
-    fontBody: '"Geist Sans", system-ui, sans-serif',
-    displayWeight: '700',
-    radiusCard: '6px',
-    radiusControl: '6px',
-    shadowCard: '0 1px 2px rgb(20 20 22 / 8%), 0 4px 16px rgb(20 20 22 / 6%)',
   },
 };
 
@@ -131,7 +85,7 @@ export const TEXT_PAIRS: ReadonlyArray<[text: ColorKey, background: ColorKey, mi
   ['focus', 'surface', 'UI'],
 ];
 
-export const DEFAULT_STYLE: StyleName = 'notebook';
+export const DEFAULT_STYLE: StyleName = 'evening';
 
 export function cssVariables(name: StyleName): Record<string, string> {
   const s = STYLES[name];

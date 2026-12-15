@@ -1,11 +1,12 @@
 /**
- * F1: three sample looks, the same two screens, real deck text. Only the theme differs.
+ * F1: sample looks, the same two screens, real deck text. Only the theme differs.
  * Each screen is saved as a picture per engine so David can compare them side by side:
  *   test-results/samples/<project>/<style>-<screen>.png
  */
 import { expect, test } from '@playwright/test';
 
-const STYLES = ['notebook', 'evening', 'studio'] as const;
+// David picked Evening (F4); the other sample styles were removed.
+const STYLES = ['evening'] as const;
 const SCREENS = [
   { screen: 'sort', viewport: { width: 390, height: 844 }, expectText: 'Courage' },
   { screen: 'wall', viewport: { width: 1440, height: 900 }, expectText: 'Maya' },

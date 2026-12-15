@@ -20,6 +20,6 @@ describe('AA contrast for every sample style (F2)', () => {
 
   it('every style defines the same tokens, so only the theme differs between samples', () => {
     const keys = (n: (typeof STYLE_NAMES)[number]) => Object.keys(STYLES[n].colors).sort();
-    for (const name of STYLE_NAMES) expect(keys(name)).toEqual(keys('notebook'));
+    for (const name of STYLE_NAMES) expect(keys(name)).toEqual(keys(STYLE_NAMES[0]));
   });
 });

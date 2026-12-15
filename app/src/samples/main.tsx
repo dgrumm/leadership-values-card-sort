@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../theme/tokens.css';
-import { applyStyle, cssVariables, STYLE_NAMES, STYLES, type StyleName } from '../theme/styles';
+import { applyStyle, cssVariables, DEFAULT_STYLE, STYLE_NAMES, STYLES, type StyleName } from '../theme/styles';
 import { SortView } from '../components/SortView';
 import { WallView } from '../components/WallView';
 import { SORT_SAMPLE, WALL_SAMPLE } from './data';
@@ -9,7 +9,7 @@ import { SORT_SAMPLE, WALL_SAMPLE } from './data';
 /**
  * Slice 0 look samples (F1). The same two screens in each style; only the theme differs.
  * samples.html?style=<name>&screen=sort|wall shows one screen; with no query it lists them.
- * The same views also open from a hash (#notebook-sort), for hosts that drop query strings.
+ * The same views also open from a hash (#evening-sort), for hosts that drop query strings.
  */
 type Choice = { style: StyleName; screen: 'sort' | 'wall' } | null;
 
@@ -27,8 +27,8 @@ function Index() {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-5 py-10">
       <header className="flex flex-col gap-2">
-        <h1 className="font-display text-4xl font-(--font-weight-display) text-ink">Pick a look</h1>
-        <p className="text-lg text-ink-muted">The same two screens in three styles. Only the look changes. Open each one, then pick the style you want to keep.</p>
+        <h1 className="font-display text-4xl font-(--font-weight-display) text-ink">The look</h1>
+        <p className="text-lg text-ink-muted">The two sample screens in the look David picked. These are the reference pictures that the visual tests compare against.</p>
       </header>
       {STYLE_NAMES.map((name, i) => (
         <section key={name} style={cssVariables(name)} className="flex flex-col gap-4 rounded-card border border-line bg-bg p-6 text-ink">
@@ -60,7 +60,7 @@ function Samples() {
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
-  applyStyle(choice ? choice.style : 'notebook');
+  applyStyle(choice ? choice.style : DEFAULT_STYLE);
   if (!choice) return <Index />;
   return (
     <>

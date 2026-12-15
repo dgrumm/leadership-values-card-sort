@@ -61,6 +61,21 @@ jobs:
       - name: Browser tests (Chrome, Safari, iPhone Safari)
         run: pnpm test:e2e
 
+      - name: A colour change fails the visual check (F5)
+        if: hashFiles('e2e/visual/reference.spec.ts-snapshots/*.png') != ''
+        run: |
+          sed -i 's/#F2B562/#E06C75/' app/src/theme/styles.ts
+          git diff --stat app/src/theme/styles.ts
+          if pnpm exec playwright test e2e/visual/reference.spec.ts --project desktop-chromium > drift.log 2>&1; then
+            cat drift.log
+            echo "::error::The visual check passed after the accent colour changed. It should have failed."
+            exit 1
+          fi
+          cat drift.log
+          grep -Eq "Screenshot comparison failed|pixels .* are different" drift.log
+          git checkout -- app/src/theme/styles.ts
+          echo "The visual check caught the colour change, as it should."
+
       - name: Upload sample look pictures (F1)
         if: always()
         uses: actions/upload-artifact@v4

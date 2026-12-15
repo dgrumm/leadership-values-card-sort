@@ -1,0 +1,36 @@
+name: Reference pictures
+
+# F4: when the picked look changes (e2e/visual/picked-style.txt), take its two screens in
+# desktop Chrome and desktop Safari and save them as the reference pictures on v3.
+# Only a change to the pick file starts this, so deleting a reference never quietly
+# re-approves the current look: CI fails until someone changes the pick on purpose.
+on:
+  push:
+    branches: [v3]
+    paths: [e2e/visual/picked-style.txt]
+
+permissions:
+  contents: write
+
+jobs:
+  references:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Take the reference pictures
+        run: pnpm exec playwright test e2e/visual/reference.spec.ts --project desktop-chromium --project desktop-webkit --update-snapshots
+      - name: Save them on v3
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/visual/reference.spec.ts-snapshots
+          git commit -m "Save reference pictures for the $(cat e2e/visual/picked-style.txt) look (F4)" || echo "No change to the reference pictures."
+          git push origin HEAD:v3

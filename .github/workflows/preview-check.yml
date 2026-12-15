@@ -1,13 +1,13 @@
 name: Preview check
 
-# F15: runs the locked lobby journey (F14) against a deployed preview, in desktop Chrome,
-# desktop Safari and iPhone Safari. Start it by hand with the preview's address.
+# F15: runs the locked lobby journey (F14) against the deployed preview, in desktop Chrome,
+# desktop Safari and iPhone Safari. The preview's address lives in e2e/preview-url.txt; the
+# check runs whenever that file changes on v3, and can also be started by hand.
 on:
+  push:
+    branches: [v3]
+    paths: [e2e/preview-url.txt]
   workflow_dispatch:
-    inputs:
-      preview_url:
-        description: Preview address, for example https://values-cards.example.workers.dev
-        required: true
 
 jobs:
   journey:
@@ -24,9 +24,8 @@ jobs:
       - run: pnpm verify:lock
       - run: pnpm exec playwright install --with-deps chromium webkit
       - name: Lobby journey against the preview
-        env:
-          PREVIEW_URL: ${{ inputs.preview_url }}
         run: |
+          export PREVIEW_URL="$(tr -d '[:space:]' < e2e/preview-url.txt)"
           curl -fsS "$PREVIEW_URL/api/health"
           pnpm exec playwright test e2e/journeys
       - name: Upload Playwright report
