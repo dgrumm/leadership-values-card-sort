@@ -26,6 +26,10 @@ Changing a locked file needs the owner's approval, then
 4. **Screens come from one player state** (`shared/src/flow/player-flow.ts`). No saved flags;
    only `app/src/session/credentials.ts` touches storage.
 5. **Tokens or it doesn't merge.** Colours, fonts and radii come from `app/src/theme/`.
+   The look is Evening (picked Dec 14). A picker for more looks may come after the 12-player
+   test, so nothing may hard-code a colour or font. Reference pictures live in
+   `e2e/visual/reference.spec.ts-snapshots/`; only a change to `e2e/visual/picked-style.txt`
+   re-takes them.
 6. **Privacy.** Unrevealed choices stay on the device; reveals carry deck indices only.
 7. **One address.** The Worker serves the page, the API and the socket.
 
