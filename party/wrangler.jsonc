@@ -7,6 +7,9 @@
   "compatibility_date": "2026-07-01",
   // Serve on <name>.<account>.workers.dev. Set explicitly so a deploy never keeps an old account setting.
   "workers_dev": true,
+  // Keep the variables and secrets set in the Cloudflare dashboard on every deploy.
+  // SESSION_TOKEN_SECRET lives there, never in this file: the repo is public.
+  "keep_vars": true,
   "assets": {
     "directory": "../app/dist",
     "binding": "ASSETS",
