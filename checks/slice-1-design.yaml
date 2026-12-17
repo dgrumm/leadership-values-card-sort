@@ -1,0 +1,27 @@
+# Slice 1 design checks, locked by David on Dec 17, 2026.
+# Source: plan Doc "Values card sort: critique and rebuild plan", section "Slice 1 design checks".
+# Drawn from the design-everyday-things skill (.claude/critic/design-everyday-things, MIT, wondelai/skills).
+# The critic checks every player screen against these from slice 1 on. Each passes or fails per screen,
+# with evidence as F17 requires; a fail goes back to the builder and counts against gameplay feel.
+# The text of each check is copied word for word. Changing any of it needs David's yes and a new lock.
+slice: 1
+kind: design
+applies_to: every player screen, from slice 1 on
+locked_on: 2026-12-17
+locked_by: David
+checks:
+  - id: I1
+    check: "A first-time player can tell what to do on each screen within 5 seconds, with no tutorial: keep and cut are labelled buttons on the same side their swipe goes, and nothing that can't be tapped looks tappable"
+    proven_by: "Critic's first-look note per screen at phone size, with a screenshot; every tap target measures at least 44 × 44 px"
+  - id: I2
+    check: "Every keep, cut, drag and tap shows a visible response within 100 ms on a phone, and anything slower than 1 s shows that it's working"
+    proven_by: "Timed trace of each action in iPhone Safari, plus a run on a slowed network"
+  - id: I3
+    check: "Each player screen shows the round (\"Round 2 of 3\") and cards kept against the target. When the facilitator opens rounds, it says in words what the player is waiting for (\"Waiting for the facilitator to open round 3\"), with no list of who is still sorting"
+    proven_by: "Screenshot of each screen in each state"
+  - id: I4
+    check: "An action that isn't allowed yet is disabled or hidden, and a disabled control says why beside it (\"Cut 4 more to continue\"); nothing is silently ignored"
+    proven_by: "Critic tries each blocked action and records what the screen shows"
+  - id: I5
+    check: "A mis-tapped keep or cut can be undone in one tap during the round; error messages use plain words, don't blame the player and never lose their sorting"
+    proven_by: "Critic mis-taps and undoes; cuts the connection mid-round"
