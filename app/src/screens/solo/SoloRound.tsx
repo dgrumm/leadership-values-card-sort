@@ -67,10 +67,18 @@ export function SoloRound({ solo }: ScreenProps) {
 
   // Swipe: plain pointer events, the same in Chrome and Safari, by mouse, pen or finger (S2).
   const dragStart = useRef<{ id: number; x: number } | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   function settle() {
-    // Back to the middle: a slide when motion is allowed, at once when it isn't (Q2).
-    if (motionSafe) animate(x, 0, { type: 'spring', stiffness: 500, damping: 35 });
-    else x.jump(0);
+    // Back to the middle: a slide when motion is allowed, at once when it isn't (Q2). The
+    // reduced case also clears the transform on the spot, since a motion value only draws on
+    // the next frame, and reads the setting fresh in case it changed mid-game.
+    const reduced = !motionSafe || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    if (!reduced) {
+      animate(x, 0, { type: 'spring', stiffness: 500, damping: 35 });
+      return;
+    }
+    x.jump(0);
+    if (cardRef.current) cardRef.current.style.transform = 'none';
   }
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -117,6 +125,7 @@ export function SoloRound({ solo }: ScreenProps) {
       {card ? (
         <motion.div
           key={top}
+          ref={cardRef}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
