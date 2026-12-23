@@ -3,7 +3,10 @@
   "files": {
     "checks/slice-0.yaml": "02750f1a395f0df60fdceccfd11bab415565068784e056f9c2543c59cf2ab9a8",
     "checks/slice-1-design.yaml": "c9338bd4e38186901252787fc4eccca563974b24ac0d3afadede761ce1c68164",
-    "e2e/journeys/lobby-hello.spec.ts": "23251888220f01ff09c00365cf80cfcdbd73df3dd62111a5e35628e80c144b7e"
+    "checks/slice-1.yaml": "6f14ab1ed2e2e764d2558aec8d35bdf0fb022f5a1279740f6349cdb400b853d6",
+    "e2e/journeys/lobby-hello.spec.ts": "23251888220f01ff09c00365cf80cfcdbd73df3dd62111a5e35628e80c144b7e",
+    "e2e/journeys/solo-game.spec.ts": "403197eee00fbdd4ed2d487ce2fdbe63abd3e8d99ba26ac26fe4d7fb3cefb0b8",
+    "e2e/journeys/solo-quality.spec.ts": "31b1f97beadc053e116e6376775bc32bca0021edaa1ca9aa08a71e2de4e1f583"
   },
   "history": [
     {
@@ -15,6 +18,11 @@
       "approvedBy": "David",
       "at": "2026-12-17T03:03:26.704Z",
       "note": "Slice 1 design checks I1-I5 locked Dec 17 (David: 'yes, lock these and add to v3'). Slice 0 checks unchanged."
+    },
+    {
+      "approvedBy": "David",
+      "at": "2026-12-23T03:35:27.564Z",
+      "note": "Slice 1 acceptance checks S1-S7, Q1, Q2 (S3 reworded to the Top 8 round) and journeys solo-game, solo-quality locked Dec 22 (David: 'Lock and push'). Slice 0 and slice 1 design checks unchanged."
     }
   ]
 }

@@ -7,10 +7,12 @@ const NOTICES = {
   notFound: "We couldn't find a session with that code. Check it and try again.",
 };
 
-export function Landing({ player, actions }: ScreenProps) {
+export function Landing({ player, savedSolo, actions }: ScreenProps) {
   const [code, setCode] = useState('');
   const valid = /^[A-Z0-9]{6}$/.test(code.trim().toUpperCase());
   const notice = player.kind === 'landing' && player.notice ? NOTICES[player.notice] : null;
+  const unfinished = savedSolo && savedSolo.step !== 'done' ? savedSolo : null;
+  const [confirmNew, setConfirmNew] = useState(false);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -25,11 +27,59 @@ export function Landing({ player, actions }: ScreenProps) {
         <Button onClick={actions.chooseCreate}>Start a group session</Button>
         <p className="text-sm text-ink-muted">You get a code to share. Everyone joins on their own phone or laptop.</p>
       </section>
+      <section className="flex flex-col gap-3">
+        {unfinished ? (
+          <>
+            <Button tone="quiet" onClick={actions.playSolo}>
+              Continue your sort
+            </Button>
+            <p className="text-sm text-ink-muted">
+              You're on round {unfinished.round} of {unfinished.rounds.length}.{' '}
+              <button type="button" className="inline-flex min-h-11 items-center text-accent underline" onClick={() => setConfirmNew(true)}>
+                Start a new one instead
+              </button>
+            </p>
+          </>
+        ) : (
+          <>
+            <Button tone="quiet" onClick={savedSolo ? actions.playSolo : actions.newSolo}>
+              {savedSolo ? 'See your last result' : 'Sort on your own'}
+            </Button>
+            <p className="text-sm text-ink-muted">
+              {savedSolo ? (
+                <>
+                  Or{' '}
+                  <button type="button" className="inline-flex min-h-11 items-center text-accent underline" onClick={() => setConfirmNew(true)}>
+                    sort on your own again
+                  </button>
+                  .
+                </>
+              ) : (
+                'Just you, at your own pace. Nothing you pick leaves this device.'
+              )}
+            </p>
+          </>
+        )}
+      </section>
+      {confirmNew ? (
+        <div role="group" aria-label="Start a new sort?" className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
+          <p className="text-ink">{unfinished ? 'Starting a new sort clears the one you are in the middle of.' : 'Starting a new sort clears your last result from this device.'}</p>
+          <Button onClick={actions.newSolo}>Yes, start a new sort</Button>
+          <Button tone="quiet" onClick={() => setConfirmNew(false)}>
+            {unfinished ? 'Keep my sort' : 'Keep my result'}
+          </Button>
+        </div>
+      ) : null}
       <form onSubmit={submit} className="flex flex-col gap-3 border-t border-line pt-8">
         <TextField label="Session code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" maxLength={6} placeholder="ABC234" />
-        <Button type="submit" tone="quiet" disabled={!valid}>
+        <Button type="submit" tone="quiet" disabled={!valid} aria-describedby={valid ? undefined : 'join-reason'}>
           Join
         </Button>
+        {valid ? null : (
+          <p id="join-reason" className="text-center text-sm text-ink-muted">
+            Enter the 6-character code you were given
+          </p>
+        )}
       </form>
     </Page>
   );

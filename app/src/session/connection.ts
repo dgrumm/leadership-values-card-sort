@@ -26,6 +26,10 @@ export class SessionConnection {
     this.ws = ws;
     ws.addEventListener('open', () => ws.send(JSON.stringify(first)));
     ws.addEventListener('message', (event) => this.handle(String(event.data)));
+    // A socket that fails to open says so, rather than leaving the screen waiting (I4).
+    ws.addEventListener('error', () => {
+      if (this.ws === ws && !this.sync.session) this.events.onError('NETWORK', 'Could not reach the session.');
+    });
   }
 
   sendIntent(intent: Record<string, unknown>): void {

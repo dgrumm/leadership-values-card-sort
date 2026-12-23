@@ -1,6 +1,6 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
+import type { ComponentPropsWithRef, InputHTMLAttributes, ReactNode } from 'react';
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'keep' | 'quiet' };
+type ButtonProps = ComponentPropsWithRef<'button'> & { tone?: 'primary' | 'keep' | 'quiet' };
 
 const TONES = {
   primary: 'bg-accent text-accent-ink hover:brightness-110',

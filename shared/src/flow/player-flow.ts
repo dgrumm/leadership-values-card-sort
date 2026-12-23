@@ -1,4 +1,5 @@
 import type { SessionPhase } from '../schemas/session.js';
+import type { SoloStep } from '../solo/solo-game.js';
 
 /**
  * F7: the player's whole journey as one state. Every screen is a function of this state
@@ -16,7 +17,9 @@ export type PlayerState =
   | { kind: 'landing'; notice?: 'expired' | 'notFound' }
   /** Naming yourself: `code` null means you are creating a new session. */
   | { kind: 'naming'; code: string | null }
-  | { kind: 'inSession'; code: string; phase: Exclude<SessionPhase, 'expired'>; step: SortStep };
+  | { kind: 'inSession'; code: string; phase: Exclude<SessionPhase, 'expired'>; step: SortStep }
+  /** Sorting alone on this device (slice 1). The step always mirrors the solo game's own step. */
+  | { kind: 'solo'; step: SoloStep };
 
 export type PlayerEvent =
   | { type: 'createChosen' }
@@ -25,6 +28,8 @@ export type PlayerEvent =
   | { type: 'phaseChanged'; phase: SessionPhase }
   | { type: 'stepChanged'; step: SortStep }
   | { type: 'sessionMissing' }
+  /** Starting or resuming a solo game, and every change of its step. */
+  | { type: 'soloStep'; step: SoloStep }
   | { type: 'left' };
 
 export const initialPlayer: PlayerState = { kind: 'landing' };
@@ -32,6 +37,8 @@ export const initialPlayer: PlayerState = { kind: 'landing' };
 /** The player statechart. Events that don't apply in a state leave it unchanged. */
 export function playerTransition(state: PlayerState, event: PlayerEvent): PlayerState {
   switch (event.type) {
+    case 'soloStep':
+      return state.kind === 'landing' || state.kind === 'solo' ? { kind: 'solo', step: event.step } : state;
     case 'createChosen':
       return state.kind === 'landing' ? { kind: 'naming', code: null } : state;
     case 'codeEntered':
@@ -52,6 +59,14 @@ export function playerTransition(state: PlayerState, event: PlayerEvent): Player
   }
 }
 
+const SOLO_SCREEN: Record<SoloStep, Screen> = {
+  sorting: 'round',
+  trimming: 'trim',
+  reflecting: 'reflection',
+  ranking: 'rank',
+  done: 'result',
+};
+
 const STEP_SCREEN: Record<SortStep, Screen> = {
   sorting: 'round',
   reflecting: 'reflection',
@@ -68,6 +83,8 @@ export function screenFor(state: PlayerState): Screen {
       return 'landing';
     case 'naming':
       return 'join';
+    case 'solo':
+      return SOLO_SCREEN[state.step];
     case 'inSession':
       if (state.phase === 'lobby') return 'lobby';
       if (state.phase === 'concluded') return 'wall';

@@ -24,6 +24,7 @@
     "gate": "pnpm run verify:lock && pnpm run typecheck && pnpm run lint && pnpm run token:lint && pnpm run test:unit && pnpm run test:e2e"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.30.0",
     "@playwright/test": "^1.62.0",
     "@types/node": "^22.0.0",
