@@ -140,6 +140,18 @@ describe('solo game', () => {
     ranking.getByRole('button', { name: `Move ${before[2]} up` }).focus();
     await user.keyboard('{Enter}');
     expect(names()).toEqual([before[2], before[0], before[1]]);
+
+    // And with Space and the arrow keys on a card (S4): pick up the second, move it down, drop it.
+    ranking.getByRole('button', { name: `${before[0]}, number 2` }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard(' ');
+    expect(names()).toEqual([before[2], before[1], before[0]]);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${before[0]}, number 3`);
+    ranking.getByRole('button', { name: `${before[0]}, number 3` }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard(' ');
     screen.getByRole('button', { name: 'This is my order' }).focus();
     await user.keyboard('{Enter}');
 

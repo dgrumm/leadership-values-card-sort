@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { finishBlocker, type Card } from '@values-cards/shared';
 import type { ScreenProps } from '../../App';
 import { Button } from '../../components/ui';
@@ -65,10 +65,35 @@ export function SoloRound({ solo }: ScreenProps) {
     if (roundDone && !settling) continueRef.current?.focus();
   }, [roundDone, settling]);
 
-  function onDragEnd(_: unknown, info: PanInfo) {
-    if (info.offset.x > SWIPE) act({ type: 'keep' });
-    else if (info.offset.x < -SWIPE) act({ type: 'cut' });
-    if (!motionSafe) x.jump(0); // no slide back under reduced motion (Q2)
+  // Swipe: plain pointer events, the same in Chrome and Safari, by mouse, pen or finger (S2).
+  const dragStart = useRef<{ id: number; x: number } | null>(null);
+  function settle() {
+    // Back to the middle: a slide when motion is allowed, at once when it isn't (Q2).
+    if (motionSafe) animate(x, 0, { type: 'spring', stiffness: 500, damping: 35 });
+    else x.jump(0);
+  }
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    dragStart.current = { id: event.pointerId, x: event.clientX };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const start = dragStart.current;
+    if (start && start.id === event.pointerId) x.set(event.clientX - start.x);
+  }
+  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const start = dragStart.current;
+    if (!start || start.id !== event.pointerId) return;
+    dragStart.current = null;
+    const dx = event.clientX - start.x;
+    if (dx > SWIPE || dx < -SWIPE) {
+      x.jump(0); // the next card starts in the middle
+      act({ type: dx > 0 ? 'keep' : 'cut' });
+    } else settle();
+  }
+  function onPointerCancel() {
+    dragStart.current = null;
+    settle();
   }
 
   return (
@@ -92,15 +117,15 @@ export function SoloRound({ solo }: ScreenProps) {
       {card ? (
         <motion.div
           key={top}
-          drag="x"
-          dragSnapToOrigin={motionSafe}
-          dragElastic={0.7}
-          onDragEnd={onDragEnd}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
           style={{ x, rotate, touchAction: 'pan-y' }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.08 }}
-          className="cursor-grab active:cursor-grabbing"
+          className="cursor-grab select-none active:cursor-grabbing"
           id="current-card"
         >
           <ValueCard card={card} />
