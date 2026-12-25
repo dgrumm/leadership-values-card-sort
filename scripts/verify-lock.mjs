@@ -18,7 +18,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const LOCKED_DIRS = ['checks', 'e2e/journeys'];
+export const LOCKED_DIRS = ['checks', 'e2e/journeys', 'party/sim'];
 export const LOCK_FILE = 'checks/LOCK.json';
 
 function walk(root, dir, out = []) {

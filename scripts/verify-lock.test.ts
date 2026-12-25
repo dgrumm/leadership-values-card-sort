@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..');
 let copy = '';
 function copyLockedFiles() {
   copy = mkdtempSync(path.join(tmpdir(), 'vc-lock-'));
-  for (const dir of ['checks', 'e2e/journeys']) cpSync(path.join(root, dir), path.join(copy, dir), { recursive: true });
+  for (const dir of ['checks', 'e2e/journeys', 'party/sim']) cpSync(path.join(root, dir), path.join(copy, dir), { recursive: true });
   return copy;
 }
 afterEach(() => copy && rmSync(copy, { recursive: true, force: true }));
