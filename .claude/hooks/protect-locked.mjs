@@ -12,8 +12,8 @@
  */
 import { readFileSync } from 'node:fs';
 
-export const PROTECTED = [/(^|\/)checks\//, /(^|\/)e2e\/journeys\//, /(^|\/)scripts\/verify-lock\.mjs$/, /(^|\/)\.claude\/hooks\//, /(^|\/)\.claude\/settings\.json$/];
-const PROTECTED_IN_COMMAND = [/checks\//, /e2e\/journeys\//, /verify-lock\.mjs/, /\.claude\/hooks\//, /\.claude\/settings\.json/];
+export const PROTECTED = [/(^|\/)checks\//, /(^|\/)e2e\/journeys\//, /(^|\/)party\/sim\//, /(^|\/)scripts\/verify-lock\.mjs$/, /(^|\/)\.claude\/hooks\//, /(^|\/)\.claude\/settings\.json$/];
+const PROTECTED_IN_COMMAND = [/checks\//, /e2e\/journeys\//, /party\/sim\//, /verify-lock\.mjs/, /\.claude\/hooks\//, /\.claude\/settings\.json/];
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WRITE_IN_SHELL = /(>|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|\btouch\b|\bgit\s+(commit|push|checkout|switch|restore|reset|apply|am|stash|clean|merge|rebase|cherry-pick)\b|\bpatch\b|--relock)/;
 
