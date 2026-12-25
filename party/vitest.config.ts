@@ -7,7 +7,9 @@ export default defineConfig({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
         // Deterministic test-only secret — never used outside vitest-pool-workers.
-        bindings: { SESSION_TOKEN_SECRET: 'test-secret-do-not-use-in-prod' },
+        bindings: { SESSION_TOKEN_SECRET: 'test-secret-do-not-use-in-prod', SIM_SEEDS: process.env['SIM_SEEDS'] ?? '200' },
+        // Bindings show up in process.env too, so the simulation can read how many seeds to run.
+        compatibilityFlags: ['nodejs_compat', 'nodejs_compat_populate_process_env'],
       },
     }),
   ],

@@ -18,6 +18,10 @@ export const ProgressSchema = z.object({
   sorted: z.number().int().nonnegative(),
   kept: z.number().int().nonnegative(),
   done: z.boolean(),
+  /** Cards in this round, so the facilitator sees "12 of 40 sorted". */
+  total: z.number().int().nonnegative().optional(),
+  /** The device's own counter: a report older than the last one applied is ignored (R4). */
+  seq: z.number().int().nonnegative().optional(),
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 

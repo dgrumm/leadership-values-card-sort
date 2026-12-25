@@ -1,43 +1,112 @@
 import { initialSync, receive, type ServerMessage, type SessionState, type SyncState } from '@values-cards/shared';
 import { loadCredentials, saveCredentials } from './credentials';
 
+export type LinkStatus = 'online' | 'offline' | 'reconnecting';
+
 export interface ConnectionEvents {
   onSession(session: SessionState): void;
   onWelcome(participantId: string): void;
   onError(code: string, message: string): void;
+  /** The link to the session dropped, came back, or the device went offline. */
+  onStatus?(status: LinkStatus): void;
 }
+
+const HEARTBEAT_MS = 10_000;
+const RETRY_MS = [500, 1_000, 2_000, 4_000];
 
 /**
  * One live connection to a session on this same origin. Messages are schema-checked and
  * version-checked by the shared sync client; a missed update triggers a snapshot request.
+ *
+ * Losing the connection is normal on a phone, so it comes back by itself: on any drop it
+ * reopens and rejoins with this device's token, and the server answers with a full snapshot
+ * (reconnect means resync). When the device goes offline it stops trying until it's back.
+ * A heartbeat asks for the server's version now and then, so an update lost on the way is
+ * noticed even when nothing else is happening.
  */
 export class SessionConnection {
   private ws: WebSocket | null = null;
   private sync: SyncState = initialSync;
+  private closed = false;
+  private attempt = 0;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private status: LinkStatus = 'online';
+  private readonly onOffline = () => {
+    this.setStatus('offline');
+    this.ws?.close();
+  };
+  private readonly onOnline = () => {
+    this.attempt = 0;
+    this.reopen(0);
+  };
 
   constructor(
     readonly code: string,
     private readonly events: ConnectionEvents,
   ) {}
 
+  /** Opens the socket and sends `first` (a join, or a rejoin after a reload). */
   open(first: Record<string, unknown>): void {
+    addEventListener('offline', this.onOffline);
+    addEventListener('online', this.onOnline);
+    this.heartbeat = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send(JSON.stringify({ type: 'ping' })), HEARTBEAT_MS);
+    this.connect(first);
+  }
+
+  private connect(first: Record<string, unknown>): void {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${scheme}://${location.host}/api/session/${this.code}/ws`);
     this.ws = ws;
     ws.addEventListener('open', () => ws.send(JSON.stringify(first)));
-    ws.addEventListener('message', (event) => this.handle(String(event.data)));
-    // A socket that fails to open says so, rather than leaving the screen waiting (I4).
+    ws.addEventListener('message', (event) => {
+      if (this.ws === ws) this.handle(String(event.data));
+    });
+    // A socket that fails before the first snapshot says so, rather than leaving the screen waiting (I4).
     ws.addEventListener('error', () => {
       if (this.ws === ws && !this.sync.session) this.events.onError('NETWORK', 'Could not reach the session.');
     });
+    ws.addEventListener('close', () => {
+      if (this.ws !== ws || this.closed) return;
+      this.ws = null;
+      // Only a session we were already in comes back by itself; a first join that failed is reported above.
+      if (!this.sync.session) return;
+      if (navigator.onLine === false) this.setStatus('offline');
+      else this.reopen(RETRY_MS[Math.min(this.attempt++, RETRY_MS.length - 1)]!);
+    });
   }
 
+  private reopen(delay: number): void {
+    if (this.closed) return;
+    if (this.retry) clearTimeout(this.retry);
+    if (this.status === 'online') this.setStatus('reconnecting');
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      if (this.closed || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
+      const { participantToken } = loadCredentials(this.code);
+      if (!participantToken) return;
+      this.connect({ type: 'rejoin', intentId: crypto.randomUUID(), token: participantToken });
+    }, delay);
+  }
+
+  private setStatus(status: LinkStatus): void {
+    if (status === this.status) return;
+    this.status = status;
+    this.events.onStatus?.(status);
+  }
+
+  /** Sends an intent if the link is up. Progress that can't go now is sent again on reconnect by the app. */
   sendIntent(intent: Record<string, unknown>): void {
     const { participantToken } = loadCredentials(this.code);
-    this.ws?.send(JSON.stringify({ ...intent, intentId: crypto.randomUUID(), token: participantToken }));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ ...intent, intentId: crypto.randomUUID(), token: participantToken }));
   }
 
   close(): void {
+    this.closed = true;
+    removeEventListener('offline', this.onOffline);
+    removeEventListener('online', this.onOnline);
+    if (this.retry) clearTimeout(this.retry);
+    if (this.heartbeat) clearInterval(this.heartbeat);
     this.ws?.close();
     this.ws = null;
   }
@@ -53,7 +122,13 @@ export class SessionConnection {
     } else if (message?.type === 'error') {
       this.events.onError(message.code, message.message);
     }
-    if (this.sync.session && !result.dropped && !result.reply) this.events.onSession(this.sync.session);
+    if (this.sync.session && !result.dropped && !result.reply && !message) {
+      if (JSON.parse(raw).type === 'state') {
+        this.attempt = 0;
+        this.setStatus('online');
+      }
+      this.events.onSession(this.sync.session);
+    }
   }
 }
 

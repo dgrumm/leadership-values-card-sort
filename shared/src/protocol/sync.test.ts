@@ -64,3 +64,11 @@ describe('versioned sync (F8)', () => {
     ]) expect(ServerMessageSchema.safeParse(msg).success).toBe(true);
   });
 });
+
+describe('heartbeat (R4)', () => {
+  it('a pong from further ahead asks for a snapshot, even while one was already asked for', () => {
+    expect(receive(initialSync, JSON.stringify({ type: 'pong', version: 3 })).reply).toEqual({ type: 'resync' });
+    const waiting = { session: null, awaitingSnapshot: true };
+    expect(receive(waiting, JSON.stringify({ type: 'pong', version: 3 })).reply).toEqual({ type: 'resync' });
+  });
+});

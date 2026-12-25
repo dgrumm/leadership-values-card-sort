@@ -8,3 +8,4 @@ export * from './protocol/intent-table.js';
 export * from './protocol/sync.js';
 export * from './flow/player-flow.js';
 export * from './solo/solo-game.js';
+export * from './group/group-play.js';

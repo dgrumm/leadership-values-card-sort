@@ -6,12 +6,14 @@ export interface PlaqueProps {
   cards: Card[];
   summary: string;
   spotlit?: boolean;
+  /** The plaque's accessible name, e.g. "Blake's final cards". */
+  label?: string;
 }
 
 /** A shared final result on the wall: the person, their cards in order, and the summary. */
-export function Plaque({ name, hue, cards, summary, spotlit = false }: PlaqueProps) {
+export function Plaque({ name, hue, cards, summary, spotlit = false, label }: PlaqueProps) {
   return (
-    <article className={`flex flex-col gap-4 rounded-card border bg-surface p-6 shadow-card ${spotlit ? 'border-accent ring-2 ring-accent' : 'border-line'}`}>
+    <article aria-label={label} className={`flex flex-col gap-4 rounded-card border bg-surface p-6 shadow-card ${spotlit ? 'border-accent ring-2 ring-accent' : 'border-line'}`}>
       <header className="flex items-center gap-3">
         <span aria-hidden className="grid size-10 place-items-center rounded-full border-4 bg-highlight font-semibold text-ink" style={{ borderColor: `hsl(${hue} 60% 55%)` }}>
           {name.slice(0, 1)}
@@ -26,7 +28,7 @@ export function Plaque({ name, hue, cards, summary, spotlit = false }: PlaquePro
           </li>
         ))}
       </ol>
-      <p className="border-t border-line pt-4 text-base leading-relaxed text-ink-muted">{summary}</p>
+      {summary ? <p className="border-t border-line pt-4 text-base leading-relaxed text-ink-muted">{summary}</p> : null}
     </article>
   );
 }

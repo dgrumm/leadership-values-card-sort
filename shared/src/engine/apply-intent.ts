@@ -108,7 +108,19 @@ export function applyIntent(state: SessionState, intent: Intent, deps: ApplyInte
     }
 
     case 'reportProgress': {
-      const progress = { round: intent.round, sorted: intent.sorted, kept: intent.kept, done: intent.done };
+      // Reports can arrive late or twice; one older than the last applied changes nothing.
+      const last = actor!.progress.seq;
+      if (intent.seq !== undefined && last !== undefined && intent.seq <= last) {
+        return { state: recordProcessed(state, intent.participantId, intent.intentId), events: [] };
+      }
+      const progress = {
+        round: intent.round,
+        sorted: intent.sorted,
+        kept: intent.kept,
+        done: intent.done,
+        ...(intent.total !== undefined ? { total: intent.total } : {}),
+        ...(intent.seq !== undefined ? { seq: intent.seq } : {}),
+      };
       const updated = { ...actor!, progress };
       const next = recordProcessed({ ...state, participants: { ...state.participants, [intent.participantId]: updated } }, intent.participantId, intent.intentId);
       return changed(next, { type: 'patch', patch: { participants: { [intent.participantId]: updated } } });

@@ -26,6 +26,8 @@ export const IntentSchema = z.discriminatedUnion('type', [
     sorted: z.number().int().nonnegative(),
     kept: z.number().int().nonnegative(),
     done: z.boolean(),
+    total: z.number().int().nonnegative().optional(),
+    seq: z.number().int().nonnegative().optional(),
   }),
   z.strictObject({ type: z.literal('reveal'), ...intentId, ...participant, round, snapshot: RevealSnapshotSchema }),
   z.strictObject({ type: z.literal('unreveal'), ...intentId, ...participant, round }),
@@ -45,6 +47,8 @@ export type IntentType = Intent['type'];
  */
 export const ClientMessageSchema = z.union([
   z.strictObject({ type: z.literal('resync') }),
+  /** A heartbeat: the server answers with its version, so a client that missed the last update can tell. */
+  z.strictObject({ type: z.literal('ping') }),
   z.looseObject({ type: z.string(), token: z.string().optional(), creatorToken: z.string().optional() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -55,6 +59,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('state'), version: z.number().int().nonnegative(), state: SessionStateSchema }),
   z.strictObject({ type: z.literal('patch'), version: z.number().int().positive(), patch: SessionStateSchema.partial() }),
   z.strictObject({ type: z.literal('nudge'), text: z.string().min(1) }),
+  z.strictObject({ type: z.literal('pong'), version: z.number().int().nonnegative() }),
   z.strictObject({ type: z.literal('error'), code: z.string(), message: z.string() }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

@@ -20,7 +20,7 @@ export interface Received {
   /** A message the client should send back (only ever a resync request). */
   reply?: { type: 'resync' };
   /** Non-state messages, passed through for the UI. */
-  message?: Exclude<ServerMessage, { type: 'state' } | { type: 'patch' }>;
+  message?: Exclude<ServerMessage, { type: 'state' } | { type: 'patch' } | { type: 'pong' }>;
   dropped?: string;
 }
 
@@ -47,6 +47,12 @@ export function receive(sync: SyncState, raw: string): Received {
       return { sync: { ...sync, awaitingSnapshot: true }, reply: { type: 'resync' } };
     }
     return { sync: { session: applyPatch(current, msg.patch, msg.version), awaitingSnapshot: false } };
+  }
+  if (msg.type === 'pong') {
+    // The heartbeat's answer. Behind the server means an update (or a snapshot) went missing,
+    // so ask again, even if a snapshot was asked for before: that one may be lost too.
+    if (!sync.session || msg.version > sync.session.version) return { sync: { ...sync, awaitingSnapshot: true }, reply: { type: 'resync' } };
+    return { sync };
   }
   return { sync, message: msg };
 }

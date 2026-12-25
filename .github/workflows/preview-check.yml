@@ -1,18 +1,24 @@
 name: Preview check
 
-# F15: runs the locked lobby journey (F14) against the deployed preview, in desktop Chrome,
-# desktop Safari and iPhone Safari. The preview's address lives in e2e/preview-url.txt; the
-# check runs whenever that file changes on v3, and can also be started by hand.
+# F15 and Q4: runs journeys against the deployed preview, in desktop Chrome, desktop Safari and
+# iPhone Safari. Every push to v3 deploys the preview through Workers Builds (the
+# "Workers Builds: values-cards" check on the commit), so this waits for that deploy to finish,
+# then runs the lobby journey (F14) and the group core journeys (G1 to G4 and G6; the G6 test
+# also covers G7). The preview's address lives in e2e/preview-url.txt. Time limits double
+# against the preview (PREVIEW_URL set).
 on:
   push:
     branches: [v3]
-    paths: [e2e/preview-url.txt]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
 
 jobs:
   journey:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -22,12 +28,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify:lock
+      - name: Wait for the preview to deploy this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            result=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs" \
+              --jq '[.check_runs[] | select(.name | startswith("Workers Builds"))] | first | "\(.status) \(.conclusion)"' || true)
+            echo "Workers Builds: ${result:-not started}"
+            case "$result" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::The preview deploy for this commit did not succeed ($result)"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "::error::The preview deploy did not finish within 20 minutes"
+          exit 1
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - name: Lobby journey against the preview
+      - name: Lobby and group core journeys against the preview
         run: |
           export PREVIEW_URL="$(tr -d '[:space:]' < e2e/preview-url.txt)"
           curl -fsS "$PREVIEW_URL/api/health"
-          pnpm exec playwright test e2e/journeys
+          pnpm exec playwright test e2e/journeys/lobby-hello.spec.ts e2e/journeys/group-core.spec.ts
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4

@@ -71,6 +71,9 @@ export class SessionServer extends Server<Env> {
     if (message.data.type === 'resync') {
       return this.send(connection, { type: 'state', version: this.session.version, state: this.session });
     }
+    if (message.data.type === 'ping') {
+      return this.send(connection, { type: 'pong', version: this.session.version });
+    }
 
     const { token, creatorToken, ...rest } = message.data as Record<string, unknown>;
     delete rest.isCreator; // only a verified creator token can make a facilitator
@@ -108,9 +111,21 @@ export class SessionServer extends Server<Env> {
   }
 
   override async onClose(connection: Connection<ConnState>): Promise<void> {
+    // Answer the close, so the other end isn't left half-closed (browsers and the test pool
+    // both wait for it).
+    try {
+      connection.close();
+    } catch {
+      // Already closed.
+    }
     const participantId = connection.state?.participantId;
     const participant = participantId ? this.session?.participants[participantId] : undefined;
     if (!this.session || !participantId || !participant?.connected) return;
+    // A reconnect can open the new socket before the old one finishes closing: the person is
+    // still here as long as any socket of theirs is.
+    for (const other of this.getConnections<ConnState>()) {
+      if (other.id !== connection.id && other.state?.participantId === participantId) return;
+    }
     const updated = { ...participant, connected: false };
     this.session = { ...this.session, version: this.session.version + 1, participants: { ...this.session.participants, [participantId]: updated } };
     await this.ctx.storage.put('state', this.session);

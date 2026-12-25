@@ -54,3 +54,33 @@ export function clearSoloGame(): void {
     // Nothing to clear.
   }
 }
+
+/*
+ * Group games (slice 2). Each player's sort stays on their own device, per session code, so
+ * a refresh, a lost connection or a tab closed for an hour resumes the exact sort (R1, R3).
+ * Only counts are ever sent. `seq` numbers the progress reports this device has sent; `share`
+ * is the player's own choice on the result screen.
+ */
+export interface SavedGroupGame {
+  game: unknown;
+  seq: number;
+  share: 'shared' | 'private' | 'unshared' | null;
+}
+
+const groupKey = (code: string) => `vc:group:${code}`;
+
+export function loadGroupGame(code: string): SavedGroupGame | null {
+  try {
+    return JSON.parse(localStorage.getItem(groupKey(code)) ?? 'null') as SavedGroupGame | null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGroupGame(code: string, saved: SavedGroupGame): void {
+  try {
+    localStorage.setItem(groupKey(code), JSON.stringify(saved));
+  } catch {
+    // Storage full or blocked: the game goes on, it just won't survive a reload.
+  }
+}

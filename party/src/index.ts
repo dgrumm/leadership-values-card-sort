@@ -42,7 +42,8 @@ export default {
 
     if (request.method === 'POST' && url.pathname === SESSION_PATH) {
       const body = (await request.json().catch(() => ({}))) as { config?: unknown };
-      const parsed = body.config === undefined ? { success: true as const, data: CLASSIC_TEMPLATE } : GameConfigSchema.safeParse(body.config);
+      // The bundled game goes through the schema too, so the stored config is exactly what clients parse.
+      const parsed = GameConfigSchema.safeParse(body.config ?? CLASSIC_TEMPLATE);
       if (!parsed.success) return Response.json({ error: 'invalid config' }, { status: 400 });
       return Response.json(await createSession(env, secret, parsed.data));
     }
