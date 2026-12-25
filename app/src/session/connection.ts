@@ -12,6 +12,8 @@ export interface ConnectionEvents {
 }
 
 const HEARTBEAT_MS = 10_000;
+/** No answer to the heartbeat for this long means the link is dead even if the socket looks open. */
+const DEAD_AFTER_MS = 25_000;
 const RETRY_MS = [500, 1_000, 2_000, 4_000];
 
 /**
@@ -32,6 +34,7 @@ export class SessionConnection {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private status: LinkStatus = 'online';
+  private heardAt = Date.now();
   private readonly onOffline = () => {
     this.setStatus('offline');
     this.ws?.close();
@@ -50,11 +53,23 @@ export class SessionConnection {
   open(first: Record<string, unknown>): void {
     addEventListener('offline', this.onOffline);
     addEventListener('online', this.onOnline);
-    this.heartbeat = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send(JSON.stringify({ type: 'ping' })), HEARTBEAT_MS);
+    this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS);
     this.connect(first);
   }
 
+  /** Pings, and closes a socket that has gone quiet: a phone can lose signal without an offline event. */
+  private beat(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - this.heardAt > DEAD_AFTER_MS) {
+      ws.close();
+      return;
+    }
+    ws.send(JSON.stringify({ type: 'ping' }));
+  }
+
   private connect(first: Record<string, unknown>): void {
+    this.heardAt = Date.now();
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${scheme}://${location.host}/api/session/${this.code}/ws`);
     this.ws = ws;
@@ -112,6 +127,7 @@ export class SessionConnection {
   }
 
   private handle(raw: string): void {
+    this.heardAt = Date.now();
     const result = receive(this.sync, raw);
     this.sync = result.sync;
     if (result.reply) this.ws?.send(JSON.stringify(result.reply));

@@ -21,7 +21,33 @@ export function loadCredentials(code: string): Credentials {
 }
 
 export function saveCredentials(code: string, update: Credentials): void {
-  localStorage.setItem(key(code), JSON.stringify({ ...loadCredentials(code), ...update }));
+  try {
+    localStorage.setItem(key(code), JSON.stringify({ ...loadCredentials(code), ...update }));
+    if (update.participantToken) localStorage.setItem(LAST_KEY, JSON.stringify({ code, at: Date.now() }));
+  } catch {
+    // Storage blocked: this session just won't survive a reload.
+  }
+}
+
+/** The last group session this device joined, so the landing page can offer the way back. */
+const LAST_KEY = 'vc:last-session';
+const LAST_FOR_MS = 24 * 60 * 60 * 1000;
+
+export function loadLastSession(): string | null {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as { code: string; at: number } | null;
+    return last && Date.now() - last.at < LAST_FOR_MS && loadCredentials(last.code).participantToken ? last.code : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetLastSession(): void {
+  try {
+    localStorage.removeItem(LAST_KEY);
+  } catch {
+    // Nothing to forget.
+  }
 }
 
 /*

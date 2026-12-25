@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { displayNames } from '@values-cards/shared';
 import type { ScreenProps } from '../App';
 import { Button, Page, Title } from '../components/ui';
 import { Reason } from '../components/GameHeader';
 
 export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
+  const [copied, setCopied] = useState(false);
   if (!session) return <Page><p className="text-ink-muted">Connecting…</p></Page>;
   const people = Object.entries(session.participants);
   const names = displayNames(session.participants);
@@ -28,6 +30,17 @@ export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
             <span aria-label="Invite link" className="break-all text-ink select-all">
               {inviteLink}
             </span>
+            {typeof navigator !== 'undefined' && navigator.clipboard ? (
+              <Button
+                tone="quiet"
+                className="mt-2 self-start"
+                onClick={() => {
+                  void navigator.clipboard.writeText(inviteLink).then(() => setCopied(true), () => setCopied(false));
+                }}
+              >
+                {copied ? 'Link copied' : 'Copy link'}
+              </Button>
+            ) : null}
           </p>
         ) : null}
       </section>

@@ -7,7 +7,7 @@ const NOTICES = {
   notFound: "We couldn't find a session with that code. Check it and try again.",
 };
 
-export function Landing({ player, savedSolo, connecting, actions }: ScreenProps) {
+export function Landing({ player, savedSolo, connecting, lastSession, actions }: ScreenProps) {
   const [code, setCode] = useState('');
   const valid = /^[A-Z0-9]{6}$/.test(code.trim().toUpperCase());
   const notice = player.kind === 'landing' && player.notice ? NOTICES[player.notice] : null;
@@ -23,7 +23,18 @@ export function Landing({ player, savedSolo, connecting, actions }: ScreenProps)
     <Page>
       <Title sub="Sort a deck of values down to the few that matter most to you, on your own or with a group.">Values Cards</Title>
       {notice ? <p role="status" className="rounded-card border border-line bg-highlight p-4 text-ink">{notice}</p> : null}
-      {connecting ? <p role="status" className="rounded-card border border-line bg-highlight p-4 text-ink">Reconnecting to your session…</p> : null}
+      {connecting ? (
+        <p role="status" className="rounded-card border border-line bg-highlight p-4 text-ink">
+          Reconnecting to your session…
+        </p>
+      ) : lastSession ? (
+        <section className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
+          <p className="text-ink">You're still in group session {lastSession}.</p>
+          <Button tone="quiet" onClick={() => actions.resume(lastSession)}>
+            Back to your session
+          </Button>
+        </section>
+      ) : null}
       <section className="flex flex-col gap-3">
         <Button onClick={actions.chooseCreate}>Start a group session</Button>
         <p className="text-sm text-ink-muted">You get a code to share. Everyone joins on their own phone or laptop.</p>

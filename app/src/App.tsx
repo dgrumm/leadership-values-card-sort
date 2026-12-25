@@ -18,7 +18,7 @@ import {
 } from '@values-cards/shared';
 import { CLASSIC_TEMPLATE } from '@values-cards/decks/templates.js';
 import { SessionConnection, createSession, type LinkStatus } from './session/connection';
-import { clearSoloGame, loadCredentials, loadGroupGame, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, type SavedGroupGame } from './session/credentials';
+import { clearSoloGame, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, type SavedGroupGame } from './session/credentials';
 import { MotionProvider } from './theme/motion';
 import { Landing } from './screens/Landing';
 import { Naming } from './screens/Naming';
@@ -32,6 +32,7 @@ import { SoloResult } from './screens/solo/SoloResult';
 import { GroupFrame } from './screens/group/GroupFrame';
 import { GroupResult } from './screens/group/GroupResult';
 import { GroupWall } from './screens/group/GroupWall';
+import { GroupLoading } from './screens/group/GroupLoading';
 
 const SOLO_CARDS: readonly Card[] = CLASSIC_TEMPLATE.deck.cards;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -81,7 +82,11 @@ export interface ScreenProps {
     playSolo(): void;
     newSolo(): void;
     startGame(): void;
+    /** Back into a group session this device already joined. */
+    resume(code: string): void;
   };
+  /** A group session this device joined in the last day, for the landing page to offer. */
+  lastSession: string | null;
 }
 
 const SCREENS: Record<Screen, (props: ScreenProps) => React.ReactElement> = {
@@ -120,9 +125,19 @@ function newSoloGame(): SoloGame {
 }
 
 const SESSION_PATH = /^\/s\/([A-Z0-9]{6})$/i;
+const JOIN_PATH = /^\/join\/([A-Z0-9]{6})$/i;
+
+/** A session this device can rejoin from the address it was opened at: /s/CODE, or an invite link it already used. */
+function resumableFromUrl(): string | null {
+  const match = location.pathname.match(SESSION_PATH) ?? location.pathname.match(JOIN_PATH);
+  if (!match) return null;
+  const code = match[1]!.toUpperCase();
+  return loadCredentials(code).participantToken ? code : null;
+}
 
 function initialFromUrl(): PlayerState {
-  const match = location.pathname.match(/^\/join\/([A-Z0-9]{6})$/i);
+  if (resumableFromUrl()) return initialPlayer;
+  const match = location.pathname.match(JOIN_PATH);
   if (match) return playerTransition(initialPlayer, { type: 'codeEntered', code: match[1]!.toUpperCase() });
   if (location.pathname === '/solo') {
     // A reload mid-game (S5): rebuild the player state from the saved sort.
@@ -165,6 +180,9 @@ export function App() {
   // The latest group sort and the last report sent, read synchronously so fast taps never act on a stale copy.
   const groupRef = useRef<GroupRecord | null>(null);
   const lastSent = useRef<{ key: string; at: number } | null>(null);
+  const lastShareSent = useRef<{ key: string; at: number } | null>(null);
+  // The session this page is rejoining after a reload, until it's back in (keeps the address as it is meanwhile).
+  const resuming = useRef<string | null>(resumableFromUrl());
 
   const stopWaiting = useCallback(() => {
     if (connectTimer.current) clearTimeout(connectTimer.current);
@@ -180,6 +198,7 @@ export function App() {
       if (connectTimer.current) clearTimeout(connectTimer.current);
       // I2 and I4: never leave someone looking at a button that silently did nothing.
       connectTimer.current = setTimeout(() => {
+        resuming.current = null;
         setConnecting(false);
         setError(CANT_REACH);
       }, CONNECT_TIMEOUT_MS);
@@ -188,12 +207,14 @@ export function App() {
         onWelcome: setMe,
         onSession: (s) => {
           stopWaiting();
+          resuming.current = null;
           setSession(s);
           dispatch(first ? { type: 'joined', code, phase: s.phase } : { type: 'phaseChanged', phase: s.phase });
           first = false;
         },
         onError: (errCode, message) => {
           stopWaiting();
+          resuming.current = null;
           if (errCode === 'NOT_FOUND' || errCode === 'EXPIRED') dispatch({ type: 'sessionMissing' });
           // Once in a session, a refused intent is not news for the player: the screen already shows the truth.
           if (!first && errCode !== 'NETWORK') return;
@@ -207,27 +228,31 @@ export function App() {
     [stopWaiting],
   );
 
-  // A reload inside a session (R2, R3): rejoin with this device's token.
+  /** Back into a session this device already joined, as the same person (R2, R3). */
+  const resume = useCallback(
+    (code: string) => {
+      const { participantId, participantToken } = loadCredentials(code);
+      if (!participantId || !participantToken) return false;
+      resuming.current = code;
+      setMe(participantId);
+      connect(code, { type: 'rejoin', intentId: crypto.randomUUID(), token: participantToken });
+      return true;
+    },
+    [connect],
+  );
+
+  // A reload inside a session, or an invite link this device already used: rejoin with its token.
   useEffect(() => {
-    const match = location.pathname.match(SESSION_PATH);
-    if (!match) return;
-    const code = match[1]!.toUpperCase();
-    const { participantId, participantToken } = loadCredentials(code);
-    if (!participantId || !participantToken) {
-      history.replaceState(null, '', '/');
-      return;
-    }
-    setMe(participantId);
-    connect(code, { type: 'rejoin', intentId: crypto.randomUUID(), token: participantToken });
-  }, [connect]);
+    if (resuming.current) resume(resuming.current);
+  }, [resume]);
 
   // Keep the address bar in step with the state, never the other way round.
   useEffect(() => {
-    if (player.kind === 'landing' && connecting && SESSION_PATH.test(location.pathname)) return;
+    if (player.kind === 'landing' && resuming.current) return;
     const path =
       player.kind === 'inSession' ? `/s/${player.code}` : player.kind === 'naming' && player.code ? `/join/${player.code}` : player.kind === 'solo' ? '/solo' : '/';
     if (location.pathname !== path) history.replaceState(null, '', path);
-  }, [player, connecting]);
+  }, [player]);
 
   useEffect(
     () => () => {
@@ -284,11 +309,13 @@ export function App() {
       const conn = connection.current;
       if (!record || !s || !me || !conn || s.code !== record.code || s.phase !== 'active') return;
       const report = progressOf(record.game);
-      if (!progressMatches(s.participants[me]?.progress, report)) {
+      const server = s.participants[me]?.progress;
+      if (!progressMatches(server, report)) {
         const key = JSON.stringify(report);
         const recent = lastSent.current && lastSent.current.key === key && Date.now() - lastSent.current.at < RESEND_AFTER_MS;
         if (force || !recent) {
-          const next = { ...record, seq: record.seq + 1 };
+          // Never behind the server's count, or it would ignore this report (a game restored from an older save).
+          const next = { ...record, seq: Math.max(record.seq, server?.seq ?? 0) + 1 };
           storeGroup(next);
           lastSent.current = { key, at: Date.now() };
           conn.sendIntent({ type: 'reportProgress', ...report, seq: next.seq });
@@ -296,10 +323,15 @@ export function App() {
       }
       const last = s.config.rounds.length;
       const revealed = !!s.reveals[me]?.[last];
-      if (record.share === 'shared' && !revealed && record.game.step === 'done') {
-        conn.sendIntent({ type: 'reveal', round: last, snapshot: { cards: record.game.ranking, ranked: s.config.rounds[last - 1]!.rank, revealedAt: Date.now() } });
-      } else if (record.share !== 'shared' && revealed) {
-        conn.sendIntent({ type: 'unreveal', round: last });
+      const want = record.share === 'shared' && record.game.step === 'done';
+      if (want !== revealed) {
+        const key = want ? 'reveal' : 'unreveal';
+        const recent = lastShareSent.current && lastShareSent.current.key === key && Date.now() - lastShareSent.current.at < RESEND_AFTER_MS;
+        if (force || !recent) {
+          lastShareSent.current = { key, at: Date.now() };
+          if (want) conn.sendIntent({ type: 'reveal', round: last, snapshot: { cards: record.game.ranking, ranked: s.config.rounds[last - 1]!.rank, revealedAt: Date.now() } });
+          else conn.sendIntent({ type: 'unreveal', round: last });
+        }
       }
     },
     [me, storeGroup],
@@ -412,6 +444,7 @@ export function App() {
       }
     },
     join(code, name) {
+      if (resume(code)) return;
       const { creatorToken } = loadCredentials(code);
       connect(code, { type: 'join', intentId: crypto.randomUUID(), name, ...(creatorToken ? { creatorToken } : {}) });
     },
@@ -422,13 +455,18 @@ export function App() {
       beginSolo(newSoloGame());
     },
     startGame: () => connection.current?.sendIntent({ type: 'startGame' }),
+    resume: (code) => {
+      resume(code);
+    },
   };
 
   const screen = screenFor(player);
   const inviteLink = session ? `${location.origin}/join/${session.code}` : null;
-  const props: ScreenProps = { player, session, me, error, connecting, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions };
+  const lastSession = player.kind === 'landing' ? loadLastSession() : null;
+  const props: ScreenProps = { player, session, me, error, connecting, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession };
   if (player.kind === 'inSession') {
-    const GroupScreen = (groupProps ? GROUP_SCREENS[screen] : undefined) ?? SCREENS[screen];
+    // Until this player's sort is ready (a moment after Start or a reload), say so rather than flash an empty screen.
+    const GroupScreen = groupProps ? (GROUP_SCREENS[screen] ?? SCREENS[screen]) : screen === 'lobby' || screen === 'wall' ? SCREENS[screen] : GroupLoading;
     return (
       <MotionProvider>
         <GroupFrame {...props}>

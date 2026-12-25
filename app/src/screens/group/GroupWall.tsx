@@ -9,7 +9,7 @@ import { useFocusOnMount } from '../../components/GameHeader';
  * choice can change here: stop sharing takes your plaque off every wall, share again puts it
  * back (G7).
  */
-export function GroupWall({ session, me, group, actions }: ScreenProps) {
+export function GroupWall({ session, me, group, solo, actions }: ScreenProps) {
   const titleRef = useFocusOnMount<HTMLHeadingElement>();
   if (!session) return <main className="p-10 text-ink-muted">Connecting…</main>;
   const names = displayNames(session.participants);
@@ -22,6 +22,7 @@ export function GroupWall({ session, me, group, actions }: ScreenProps) {
   const mineShared = me !== null && shared.some((r) => r.id === me);
   const done = me !== null && session.participants[me]?.progress.done;
   const groupSize = Object.keys(session.participants).length;
+  const mine = solo ? solo.game.ranking.map((i) => deck[i]!).filter(Boolean) : [];
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col gap-8 px-5 py-8 md:px-10 md:py-10">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
@@ -36,20 +37,28 @@ export function GroupWall({ session, me, group, actions }: ScreenProps) {
         </p>
       </header>
       {group && done ? (
-        <section className="flex flex-wrap items-center gap-3">
-          {mineShared ? (
-            <>
-              <p className="text-ink">Your cards are on the wall.</p>
+        <section className="flex flex-col gap-3">
+          {/* The text follows this player's own choice at once (I2); the plaque follows the server. */}
+          {group.share === 'shared' ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status" className="text-ink">
+                {mineShared ? 'Your cards are on the wall.' : 'Sharing your cards…'}
+              </p>
               <Button tone="quiet" onClick={group.stopSharing}>
                 Stop sharing
               </Button>
-            </>
+            </div>
           ) : (
-            <>
-              <p className="text-ink">Your cards are private. Only you can see them.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status" className="text-ink">
+                {mineShared ? 'Taking your cards off the wall…' : 'Your cards are private. Only you can see them.'}
+              </p>
               <Button onClick={group.shareResult}>{group.share === 'unshared' ? 'Share again' : 'Share mine'}</Button>
-            </>
+            </div>
           )}
+          {!mineShared && mine.length > 0 ? (
+            <Plaque label="Your final cards, private" name="Yours, only on this device" hue={me ? session.participants[me]!.avatarHue : 0} cards={mine} summary="" />
+          ) : null}
         </section>
       ) : null}
       {shared.length === 0 ? (
