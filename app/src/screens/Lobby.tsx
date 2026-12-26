@@ -45,7 +45,8 @@ export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
         ) : null}
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-ink-muted">{people.length === 1 ? '1 person here' : `${people.length} people here`}</h2>
+        {/* Not a heading: in play, the one level-2 heading on screen is the card being sorted. */}
+        <p className="text-sm font-semibold text-ink-muted">{people.length === 1 ? '1 person here' : `${people.length} people here`}</p>
         <ul aria-label="Who's here" className="flex flex-col gap-2">
           {people.map(([id, p]) => (
             <li key={id} className="flex items-center justify-between rounded-card border border-line bg-surface px-4 py-3 text-ink">
