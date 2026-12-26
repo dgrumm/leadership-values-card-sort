@@ -18,7 +18,7 @@ import {
 } from '@values-cards/shared';
 import { CLASSIC_TEMPLATE } from '@values-cards/decks/templates.js';
 import { SessionConnection, createSession, type LinkStatus } from './session/connection';
-import { clearSoloGame, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, type SavedGroupGame } from './session/credentials';
+import { clearSoloGame, forgetLastSession, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, type SavedGroupGame } from './session/credentials';
 import { MotionProvider } from './theme/motion';
 import { Landing } from './screens/Landing';
 import { Naming } from './screens/Naming';
@@ -66,6 +66,8 @@ export interface ScreenProps {
   me: string | null;
   error: string | null;
   connecting: boolean;
+  /** Whether the live link to the session is up, for every screen in a session (I4, I5). */
+  link: LinkStatus;
   /** The address that joins this session, for the lobby to show. */
   inviteLink: string | null;
   /** A solo game saved on this device, if any, so the landing page can offer to continue it. */
@@ -196,12 +198,6 @@ export function App() {
       setError(null);
       setConnecting(true);
       if (connectTimer.current) clearTimeout(connectTimer.current);
-      // I2 and I4: never leave someone looking at a button that silently did nothing.
-      connectTimer.current = setTimeout(() => {
-        resuming.current = null;
-        setConnecting(false);
-        setError(CANT_REACH);
-      }, CONNECT_TIMEOUT_MS);
       let first = true;
       const conn = new SessionConnection(code, {
         onWelcome: setMe,
@@ -215,7 +211,18 @@ export function App() {
         onError: (errCode, message) => {
           stopWaiting();
           resuming.current = null;
-          if (errCode === 'NOT_FOUND' || errCode === 'EXPIRED') dispatch({ type: 'sessionMissing' });
+          // The session is gone, or this device's pass to it no longer works: stop trying, and
+          // stop offering the way back to it.
+          if (errCode === 'NOT_FOUND' || errCode === 'EXPIRED' || (errCode === 'AUTH' && first)) {
+            conn.close();
+            if (connection.current === conn) connection.current = null;
+            if (loadLastSession() === code) forgetLastSession();
+            setSession(null);
+            dispatch(errCode === 'EXPIRED' ? { type: 'joined', code, phase: 'expired' } : { type: 'sessionMissing' });
+            if (errCode !== 'AUTH') return;
+            setError("We couldn't get you back into that session. Join it again with its code.");
+            return;
+          }
           // Once in a session, a refused intent is not news for the player: the screen already shows the truth.
           if (!first && errCode !== 'NETWORK') return;
           setError(errCode === 'NETWORK' ? CANT_REACH : message);
@@ -223,6 +230,17 @@ export function App() {
         onStatus: setLink,
       });
       connection.current = conn;
+      // I2 and I4: never leave someone looking at a button that silently did nothing.
+      connectTimer.current = setTimeout(() => {
+        // Give up on this try for good: a socket that opens later must not pull the player back in.
+        if (connection.current === conn && !conn.hasSession()) {
+          conn.close();
+          connection.current = null;
+          resuming.current = null;
+          setConnecting(false);
+          setError(CANT_REACH);
+        }
+      }, CONNECT_TIMEOUT_MS);
       conn.open(opening);
     },
     [stopWaiting],
@@ -463,7 +481,7 @@ export function App() {
   const screen = screenFor(player);
   const inviteLink = session ? `${location.origin}/join/${session.code}` : null;
   const lastSession = player.kind === 'landing' ? loadLastSession() : null;
-  const props: ScreenProps = { player, session, me, error, connecting, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession };
+  const props: ScreenProps = { player, session, me, error, connecting, link, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession };
   if (player.kind === 'inSession') {
     // Until this player's sort is ready (a moment after Start or a reload), say so rather than flash an empty screen.
     const GroupScreen = groupProps ? (GROUP_SCREENS[screen] ?? SCREENS[screen]) : screen === 'lobby' || screen === 'wall' ? SCREENS[screen] : GroupLoading;

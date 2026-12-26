@@ -20,7 +20,8 @@ export function GroupWall({ session, me, group, solo, actions }: ScreenProps) {
     .filter((r): r is { id: string; snap: NonNullable<typeof r.snap> } => !!r.snap && !!session.participants[r.id])
     .sort((a, b) => a.snap.revealedAt - b.snap.revealedAt);
   const mineShared = me !== null && shared.some((r) => r.id === me);
-  const done = me !== null && session.participants[me]?.progress.done;
+  // This device knows best whether its own sort is done, even before the server has heard.
+  const done = solo?.game.step === 'done';
   const groupSize = Object.keys(session.participants).length;
   const mine = solo ? solo.game.ranking.map((i) => deck[i]!).filter(Boolean) : [];
   return (

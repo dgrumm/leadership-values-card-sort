@@ -62,7 +62,10 @@ export class SessionConnection {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (Date.now() - this.heardAt > DEAD_AFTER_MS) {
+      // Don't wait for the browser to notice: a dead link can take a minute to report its close.
+      this.ws = null;
       ws.close();
+      this.reopen(0);
       return;
     }
     ws.send(JSON.stringify({ type: 'ping' }));
@@ -110,6 +113,11 @@ export class SessionConnection {
     this.events.onStatus?.(status);
   }
 
+  /** True once the first snapshot has arrived. */
+  hasSession(): boolean {
+    return this.sync.session !== null;
+  }
+
   /** Sends an intent if the link is up. Progress that can't go now is sent again on reconnect by the app. */
   sendIntent(intent: Record<string, unknown>): void {
     const { participantToken } = loadCredentials(this.code);
@@ -138,8 +146,9 @@ export class SessionConnection {
     } else if (message?.type === 'error') {
       this.events.onError(message.code, message.message);
     }
-    if (this.sync.session && !result.dropped && !result.reply && !message) {
-      if (JSON.parse(raw).type === 'state') {
+    const type = (JSON.parse(raw) as { type?: string }).type;
+    if (this.sync.session && !result.dropped && !result.reply && (type === 'state' || type === 'patch')) {
+      if (type === 'state') {
         this.attempt = 0;
         this.setStatus('online');
       }

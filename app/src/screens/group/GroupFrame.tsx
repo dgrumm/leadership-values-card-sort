@@ -8,15 +8,15 @@ import type { ScreenProps } from '../../App';
  * as counts (G4). Players never see each other's progress (I3).
  */
 export function GroupFrame({ children, ...props }: ScreenProps & { children: ReactNode }) {
-  const { group, session, player } = props;
+  const { group, session, player, link } = props;
   const inGame = player.kind === 'inSession' && player.phase !== 'lobby';
   return (
     <>
-      {group && group.link !== 'online' ? (
+      {link !== 'online' ? (
         <p role="status" className="mx-auto mt-4 w-full max-w-md rounded-card border border-line bg-highlight px-4 py-3 text-ink">
-          {group.link === 'offline'
-            ? "You're offline. Keep sorting: it's saved on this device and goes to the group when you're back."
-            : "Reconnecting… You may be offline. Keep sorting: nothing you do is lost."}
+          {link === 'offline'
+            ? "You're offline. Anything you sort is saved on this device and goes to the group when you're back."
+            : 'Reconnecting… You may be offline. Anything you sort is saved and nothing is lost.'}
         </p>
       ) : null}
       {children}
@@ -39,7 +39,7 @@ export function GroupProgress({ session, me }: { session: NonNullable<ScreenProp
   const names = displayNames(session.participants);
   const others = Object.entries(session.participants).filter(([id]) => id !== me);
   return (
-    <section aria-labelledby="group-progress" className="mx-auto flex w-full max-w-md flex-col gap-3 px-5 pb-10">
+    <aside aria-labelledby="group-progress" className="mx-auto flex w-full max-w-md flex-col gap-3 px-5 pb-10">
       <h2 id="group-progress" className="text-sm font-semibold text-ink-muted">
         The group
       </h2>
@@ -55,6 +55,6 @@ export function GroupProgress({ session, me }: { session: NonNullable<ScreenProp
           </li>
         ))}
       </ul>
-    </section>
+    </aside>
   );
 }

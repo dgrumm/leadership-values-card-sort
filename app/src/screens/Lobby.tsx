@@ -4,14 +4,16 @@ import type { ScreenProps } from '../App';
 import { Button, Page, Title } from '../components/ui';
 import { Reason } from '../components/GameHeader';
 
-export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
+export function Lobby({ session, me, inviteLink, link, actions }: ScreenProps) {
   const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
   if (!session) return <Page><p className="text-ink-muted">Connecting…</p></Page>;
   const people = Object.entries(session.participants);
   const names = displayNames(session.participants);
   const isHost = me !== null && session.participants[me]?.role === 'facilitator';
   // I4: Start stays visible but disabled until there is someone to play with, and says why.
-  const startBlocker = people.length < 2 ? 'Waiting for someone to join' : null;
+  const startBlocker =
+    link !== 'online' ? 'Reconnecting… Start works again once you are back online' : people.length < 2 ? 'Waiting for someone to join' : starting ? 'Starting…' : null;
   return (
     <Page>
       <Title sub={isHost ? 'Share the code or the link so people can join.' : 'You are in. The host will start when everyone is here.'}>
@@ -35,7 +37,13 @@ export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
                 tone="quiet"
                 className="mt-2 self-start"
                 onClick={() => {
-                  void navigator.clipboard.writeText(inviteLink).then(() => setCopied(true), () => setCopied(false));
+                  void navigator.clipboard.writeText(inviteLink).then(
+                    () => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2_000);
+                    },
+                    () => setCopied(false),
+                  );
                 }}
               >
                 {copied ? 'Link copied' : 'Copy link'}
@@ -62,12 +70,24 @@ export function Lobby({ session, me, inviteLink, actions }: ScreenProps) {
       <p className="rounded-card bg-highlight p-4 text-ink">There are no right answers, and nothing you pick is shared unless you choose to share it.</p>
       {isHost ? (
         <div className="flex flex-col gap-2">
-          <Button onClick={actions.startGame} disabled={startBlocker !== null} aria-describedby="start-reason">
+          <Button
+            onClick={() => {
+              setStarting(true);
+              actions.startGame();
+              // If the start is lost on the way, let the host try again.
+              setTimeout(() => setStarting(false), 5_000);
+            }}
+            disabled={startBlocker !== null}
+            aria-describedby="start-reason"
+          >
             Start the game
           </Button>
           <Reason id="start-reason">{startBlocker}</Reason>
         </div>
       ) : null}
+      <Button tone="quiet" onClick={actions.leave}>
+        Leave
+      </Button>
     </Page>
   );
 }
