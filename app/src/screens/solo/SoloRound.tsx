@@ -87,7 +87,11 @@ export function SoloRound({ solo }: ScreenProps) {
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const start = dragStart.current;
-    if (start && start.id === event.pointerId) x.set(event.clientX - start.x);
+    if (!start || start.id !== event.pointerId) return;
+    // With reduced motion the card stays put while dragged (Q2): a swipe still counts on release,
+    // and nothing has to slide or snap back. Read fresh, in case the setting changed mid-game.
+    const reduced = !motionSafe || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    if (!reduced) x.set(event.clientX - start.x);
   }
   function onPointerUp(event: PointerEvent<HTMLDivElement>) {
     const start = dragStart.current;
