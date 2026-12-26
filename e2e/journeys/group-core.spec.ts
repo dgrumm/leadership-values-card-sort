@@ -71,17 +71,23 @@ async function start(host: Player) {
   await host.page.getByRole('button', { name: 'Start the game' }).click();
 }
 
+/**
+ * The player's own sorting area. The facilitator's screen also shows everyone else's counts
+ * (G4), outside this area, so counts are read here to mean this player's own (relocked Dec 26).
+ */
+const ownArea = (page: Page) => page.getByRole('main');
+
 async function sortRound(page: Page, total: number, keep: number) {
   for (let i = 0; i < total; i++) {
     await page.keyboard.press(i < keep ? 'ArrowRight' : 'ArrowLeft');
-    await expect(page.getByText(`${i + 1} of ${total} sorted`)).toBeVisible();
+    await expect(ownArea(page).getByText(`${i + 1} of ${total} sorted`)).toBeVisible();
   }
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 
 /** Plays a whole game to the result (8 of 40, all 8, then 3 of 8) and returns the final order. */
 async function playToResult(page: Page): Promise<string[]> {
-  await expect(page.getByText(/Round 1 of 3/)).toBeVisible();
+  await expect(ownArea(page).getByText(/Round 1 of 3/)).toBeVisible();
   await sortRound(page, 40, 8);
   await page.getByRole('button', { name: 'Start round 2' }).click();
   await sortRound(page, 8, 8);

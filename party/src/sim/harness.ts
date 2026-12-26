@@ -167,6 +167,10 @@ class Client implements SimClient {
     this.scheduler.enqueue(this.outbound, JSON.stringify(message));
   }
 
+  isOpen(): boolean {
+    return this.ws !== null;
+  }
+
   ping(): void {
     this.scheduler.enqueue(this.outbound, JSON.stringify({ type: 'ping' }));
   }
@@ -297,17 +301,35 @@ class SimRun implements Sim {
   async settle(): Promise<void> {
     const faults = this.scheduler.faults;
     this.scheduler.faults = NO_FAULTS;
-    let quiet = 0;
-    let last = -1;
-    for (let i = 0; i < 2000 && quiet < 8; i++) {
-      await this.step();
-      const traffic = this.clients.reduce((n, c) => n + c.traffic + c.pending(), 0);
-      if (traffic === last && this.clients.every((c) => c.pending() === 0)) quiet++;
-      else quiet = 0;
-      last = traffic;
+    // A server change can land just after the line goes quiet (a socket's close is handled a
+    // moment later, more so on a slow machine). So once quiet, check that every connected
+    // client has caught up with the server, and if not, let the heartbeat bring it up to date,
+    // as the app's own heartbeat would.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await this.quiet();
+      await this.read();
+      const behind = this.clients.filter((c) => c.isOpen() && (c.view()?.version ?? -1) < this.cached!.version);
+      if (behind.length === 0) break;
+      for (const c of behind) c.ping();
     }
     this.scheduler.faults = faults;
-    await this.read();
+  }
+
+  /** Steps until no message has moved for a while: 8 ticks and at least 25 ms. */
+  private async quiet(): Promise<void> {
+    let quietTicks = 0;
+    let quietSince = Date.now();
+    let last = -1;
+    for (let i = 0; i < 4000 && (quietTicks < 8 || Date.now() - quietSince < 25); i++) {
+      await this.step();
+      const traffic = this.clients.reduce((n, c) => n + c.traffic + c.pending(), 0);
+      if (traffic === last && this.clients.every((c) => c.pending() === 0)) quietTicks++;
+      else {
+        quietTicks = 0;
+        quietSince = Date.now();
+      }
+      last = traffic;
+    }
   }
 
   /** Wipes the session and keeps its sockets for the next run (see IDLE). */

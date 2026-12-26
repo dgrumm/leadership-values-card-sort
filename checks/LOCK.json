@@ -5,7 +5,7 @@
     "checks/slice-1-design.yaml": "c9338bd4e38186901252787fc4eccca563974b24ac0d3afadede761ce1c68164",
     "checks/slice-1.yaml": "6f14ab1ed2e2e764d2558aec8d35bdf0fb022f5a1279740f6349cdb400b853d6",
     "checks/slice-2.yaml": "202a59b577668370596455aa060c4c46e4d56368874ee4be9ef3ac89b5f1940e",
-    "e2e/journeys/group-core.spec.ts": "19620986272235514909edb65222f6e35726ab34d6443f51d6641647965b0bb5",
+    "e2e/journeys/group-core.spec.ts": "687fe76cc6efa5d4b10a240cc82a5e8e0b47d35ce43c41bbcf164f57375f8a0c",
     "e2e/journeys/group-reconnect.spec.ts": "5b11e84ea0463457fb5730fd5554951f8bbdf121d901eca851f32af987d8354f",
     "e2e/journeys/lobby-hello.spec.ts": "23251888220f01ff09c00365cf80cfcdbd73df3dd62111a5e35628e80c144b7e",
     "e2e/journeys/solo-game.spec.ts": "403197eee00fbdd4ed2d487ce2fdbe63abd3e8d99ba26ac26fe4d7fb3cefb0b8",
@@ -32,6 +32,11 @@
       "approvedBy": "David",
       "at": "2026-12-25T19:00:23.186Z",
       "note": "Slice 2 checks G1-G4, G6, G7, R1-R5, Q4 (G4, R1, G3 proof and Q4 reworded as proposed) with journeys group-core, group-reconnect and the sim checks in party/sim, locked Dec 25 (David: 'Lock and build'). party/sim added to the locked folders. Earlier checks unchanged."
+    },
+    {
+      "approvedBy": "David",
+      "at": "2026-12-26T16:18:35.845Z",
+      "note": "G6/G7 journey in group-core.spec.ts now reads counts and the round from the player's own sorting area (main), not the whole page, since the facilitator's screen also shows others' counts (G4). Checks unchanged. Approved Dec 26 (David: 'Yes, change it')."
     }
   ]
 }
