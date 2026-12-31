@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // One Worker serves everything on one address: the built page (app/dist), /api, and the
+  // live connection at /api/session/<code>/ws. Build the page first: `pnpm build`.
+  "name": "values-cards",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-01",
+  // Serve on <name>.<account>.workers.dev. Set explicitly so a deploy never keeps an old account setting.
+  "workers_dev": true,
+  // Keep the variables and secrets set in the Cloudflare dashboard on every deploy.
+  // SESSION_TOKEN_SECRET lives there, never in this file: the repo is public.
+  "keep_vars": true,
+  "assets": {
+    "directory": "../app/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "dev": { "port": 8787 },
+  "durable_objects": {
+    "bindings": [{ "name": "Session", "class_name": "SessionServer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionServer"] }]
+}

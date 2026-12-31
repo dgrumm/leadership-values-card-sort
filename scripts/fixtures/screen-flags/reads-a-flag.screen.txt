@@ -1,0 +1,6 @@
+// A screen that decides where it is from a saved flag. lint-rules.test.ts expects F7's rule to fail it.
+export function Lobby() {
+  const isDemo = localStorage.getItem('isLocalDemo') === 'true';
+  const path = location.pathname;
+  return isDemo ? path : null;
+}

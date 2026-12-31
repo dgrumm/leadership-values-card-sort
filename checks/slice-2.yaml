@@ -1,0 +1,64 @@
+# Slice 2 checks (group core), locked by David on Dec 25, 2026 ("Lock and build").
+# Source: plan Doc "Values card sort: critique and rebuild plan", section "Acceptance checks",
+# rows G1 to G4, G6, G7, R1 to R5 and Q4 (the slice 2 exit gate in "Phases"). Copied word for
+# word except where a note says why.
+# The design checks I1 to I5 (checks/slice-1-design.yaml, locked Dec 17) apply to every new
+# screen: lobby, group round, reflection, trim, rank, result with the share choice, and the wall.
+# Journeys: e2e/journeys/group-core.spec.ts and e2e/journeys/group-reconnect.spec.ts.
+# Simulation: party/sim/group.sim.test.ts.
+#
+# Slice 2 scope (not checks): rounds run at each player's own pace; the facilitator opening
+# rounds together is G5 in slice 3. Plaques show the final cards in order; the AI summary is
+# slice 3. The facilitator also sorts (plan question 6).
+slice: 2
+kind: acceptance
+status: locked
+locked_on: 2026-12-25
+locked_by: David
+checks:
+  - id: G1
+    # "The Create page" is the naming screen behind "Start a group session"; the game designer
+    # that configures rounds and decks is slice 4.
+    check: "A facilitator creates a game on the Create page; 3 players join, by code and by link; all 4 rosters match within 2 s"
+    proven_by: "E2E, 4 browser contexts"
+  - id: G2
+    check: "Two players with the same name both appear, distinct"
+    proven_by: "Sim plus E2E"
+  - id: G3
+    check: "When the facilitator starts, every player's first card appears within 2 s, and config edits are rejected"
+    # No screen edits the config until slice 4, and journeys may only use the UI (F12), so the
+    # rejected config edit is proven in the simulation.
+    proven_by: "E2E, plus sim for the rejected config edit"
+  - id: G4
+    # Reworded: the plan says "on every screen". David's answer to question 6 (the facilitator
+    # sees only progress counts and who has shared) and locked design check I3 (no list of who
+    # is still sorting) put the counts on the facilitator's screen only.
+    check: "Each decision updates that player's count on the facilitator's screen within 2 s, and no other screen ever shows that player's card names"
+    proven_by: "E2E plus sim"
+  - id: G6
+    check: "A reveal puts the exact cards, in order, on every other wall within 2 s"
+    proven_by: "E2E"
+  - id: G7
+    check: "An un-reveal removes the plaque from every wall; a re-reveal brings it back"
+    proven_by: "E2E"
+  - id: R1
+    # Reworded with G4: "others see the counts" becomes the facilitator.
+    check: "A player offline for 60 s keeps sorting 10 cards; after reconnect nothing is lost, the facilitator sees the count within 5 s, and the roster has one entry"
+    proven_by: "E2E with network cut"
+  - id: R2
+    check: "The facilitator refreshes mid-round and keeps the role"
+    proven_by: "E2E"
+  - id: R3
+    check: "A player who closes the tab and reopens the link an hour later resumes where they were"
+    proven_by: "Sim with a fake clock"
+  - id: R4
+    check: "Under random delays, drops, duplicates, reorders and reconnects, every client matches the server once traffic stops, and all invariants hold"
+    proven_by: "Sim, 200 seeds per commit, 5,000 nightly"
+  - id: R5
+    check: "The session server restarting mid-game restores state from storage, and clients resync"
+    proven_by: "Sim"
+  - id: Q4
+    # Reworded: the plan says G1 to G6, but G5 is slice 3. Time limits double on the deployed
+    # preview, as the plan's acceptance checks say.
+    check: "G1 to G4 and G6 pass against the deployed Cloudflare preview"
+    proven_by: "E2E on the preview URL"

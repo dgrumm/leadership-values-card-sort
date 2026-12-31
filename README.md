@@ -1,14 +1,53 @@
-# Values Cards
+# Values Cards (v3)
 
-A configurable, multiplayer card-sorting exercise. Swipe through a deck of values across
-elimination rounds (classic: 40 → 8 → 3), reveal your result to a shared wall, and leave
-with a beautiful export. Facilitators design the game itself — rounds, deck, art, pacing.
+A group card sort for leadership values. Each person sorts a deck of value cards down to the
+few that matter most to them, reflects privately each round, and chooses whether to share
+their final cards and why on a shared wall.
 
-**Status: v2 rebuild in progress.**
+This is the v3 rebuild, on the `v3` branch. It is built in slices; each slice has locked
+checks in [`checks/`](checks/). Slice 0 is the foundation: one-address build, the rules
+table, the screen flow, sample looks and the test harness. Most game screens still show
+"not built yet".
 
-- Plan of record: [design](docs/plans/2026-08-02-values-cards-2.0-design.md) ·
-  [PRD](docs/plans/2026-08-02-values-cards-2.0-prd.md) ·
-  [architecture](docs/plans/2026-08-02-values-cards-2.0-architecture.md)
-- v1 (Next.js + Ably) is preserved in git history at tag
-  [`v1-final`](../../tree/v1-final) — kept for lineage; this repo doubles as a
-  before/after case study in spec-driven, loop-engineered development with Claude Code.
+## Run it
+
+You need Node 22+ and pnpm 9 (`corepack enable` gives you pnpm).
+
+```bash
+pnpm install
+pnpm secret:local   # writes party/.dev.vars with a random token secret (once)
+pnpm build
+pnpm start
+```
+
+Then open http://localhost:8787. The page, the API (`/api/...`) and the live socket
+(`/api/session/<code>/ws`) all come from that one address.
+
+- Sample looks: http://localhost:8787/samples
+- Health check: http://localhost:8787/api/health
+
+If the secret is missing, `pnpm start` stops and says how to fix it.
+
+## Check it
+
+```bash
+pnpm gate        # lock, typecheck, lint, token lint, unit tests, browser tests
+pnpm test:unit   # unit tests only
+pnpm test:e2e    # browser tests: desktop Chrome, desktop Safari, iPhone Safari
+```
+
+Browser tests need Playwright's browsers (`pnpm exec playwright install --with-deps chromium webkit`).
+CI runs the whole gate on every pull request and every push to `v3`.
+
+## Layout
+
+```
+app/       the page (React, Vite, Tailwind tokens)
+party/     the Worker and the session Durable Object (one per session)
+shared/    message schemas, the rules table, the reducer, the screen flow
+decks/     bundled decks
+checks/    locked checks per slice, plus LOCK.json
+e2e/       journeys/ (locked, user-level only) and visual/ (sample looks)
+scripts/   preflight, lock and verdict checkers, token lint
+.claude/   builder/critic roles and the hook that guards locked files
+```

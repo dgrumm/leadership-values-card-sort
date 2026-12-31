@@ -1,0 +1,94 @@
+name: CI
+
+# Runs the whole gate on every PR and every push to v3 (F11): typecheck, lint, token lint,
+# the check lock, unit tests, then browser tests on desktop Chrome, desktop Safari and
+# iPhone Safari.
+on:
+  pull_request:
+  push:
+    branches: [v3]
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        # Version comes from the root package.json "packageManager" field.
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Locked checks and journeys unchanged (F13)
+        run: pnpm verify:lock
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint and token lint
+        run: pnpm lint && pnpm token:lint
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-webkit
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Install Playwright system deps (cached browsers)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium webkit
+
+      - name: Browser tests (Chrome, Safari, iPhone Safari)
+        run: pnpm test:e2e
+
+      - name: A colour change fails the visual check (F5)
+        if: hashFiles('e2e/visual/reference.spec.ts-snapshots/*.png') != ''
+        run: |
+          sed -i 's/#F2B562/#E06C75/' app/src/theme/styles.ts
+          git diff --stat app/src/theme/styles.ts
+          if pnpm exec playwright test e2e/visual/reference.spec.ts --project desktop-chromium > drift.log 2>&1; then
+            cat drift.log
+            echo "::error::The visual check passed after the accent colour changed. It should have failed."
+            exit 1
+          fi
+          cat drift.log
+          grep -Eq "Screenshot comparison failed|pixels .* are different" drift.log
+          git checkout -- app/src/theme/styles.ts
+          echo "The visual check caught the colour change, as it should."
+
+      - name: Upload sample look pictures (F1)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-looks
+          path: test-results/samples/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14

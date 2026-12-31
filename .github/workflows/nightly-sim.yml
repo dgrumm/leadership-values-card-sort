@@ -1,0 +1,26 @@
+name: Nightly simulation
+
+# R4: the multi-client simulation runs 200 seeds on every commit (in CI's unit tests) and
+# 5,000 seeds here every night. A failing seed is named in the log and replays exactly.
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify:lock
+      - name: Simulation, 5,000 seeds
+        run: SIM_SEEDS=5000 pnpm --filter @values-cards/party exec vitest run sim

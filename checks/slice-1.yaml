@@ -1,0 +1,38 @@
+# Slice 1 checks (solo game). DRAFT, waiting for David's approval and a lock.
+# Source: plan Doc "Values card sort: critique and rebuild plan", section "Acceptance checks",
+# rows S1 to S7, Q1 and Q2, copied word for word except S3 (see the note on S3).
+# The design checks I1 to I5 for this slice are already locked in checks/slice-1-design.yaml.
+# Journeys: e2e/journeys/solo-game.spec.ts and e2e/journeys/solo-quality.spec.ts.
+slice: 1
+kind: acceptance
+status: draft
+checks:
+  - id: S1
+    check: "From the landing page, a solo game shows its first card within 3 interactions"
+    proven_by: "E2E, phone and laptop"
+  - id: S2
+    check: "Keep and discard work by swipe, tap and keyboard"
+    proven_by: "E2E, one test per input"
+  - id: S3
+    # Reworded for David's ruling: the plan says "round 1", but the classic deck's round 1
+    # keeps any number, so trim first opens after the Top 8 round (round 2).
+    check: "Finishing the Top 8 round with more than 8 kept opens trim; Continue stays disabled until 8 or fewer; finishing with fewer than 8 continues"
+    proven_by: "E2E"
+  - id: S4
+    check: "Final-round ranking works by drag and by keyboard, and the order carries to the result"
+    proven_by: "E2E"
+  - id: S5
+    check: "A refresh mid-round, on trim, on rank and on the result each resumes the exact state"
+    proven_by: "E2E, one case per point"
+  - id: S6
+    check: "A full solo game completes with the keyboard only"
+    proven_by: "E2E"
+  - id: S7
+    check: "No socket frame and no server storage holds card text before a reveal"
+    proven_by: "E2E frame recorder plus storage dump"
+  - id: Q1
+    check: "Every real route at 390 × 844 (WebKit) and 1440 × 900 (Chromium) has no overflow, no unreachable control and no serious accessibility violation"
+    proven_by: "Screenshots plus axe"
+  - id: Q2
+    check: "With reduced motion on, nothing slides or rotates"
+    proven_by: "E2E"
