@@ -133,8 +133,10 @@ export function applyIntent(state: SessionState, intent: Intent, deps: ApplyInte
       const mine = state.reveals[intent.participantId] ?? {};
       if (mine[intent.round]) return reject('ALREADY_REVEALED', 'already shared (write-once; un-share first)');
       const cards = intent.snapshot.cards;
-      if (roundCfg.keep !== 'any' && cards.length !== roundCfg.keep) {
-        return reject('KEEP_COUNT_MISMATCH', `expected exactly ${roundCfg.keep} cards, got ${cards.length}`);
+      // The keep count is a most, not an exact number: a player may finish the last round with
+      // fewer (the sort allows it, and David shared 1 and 2 cards in his Dec 31 test).
+      if (roundCfg.keep !== 'any' && cards.length > roundCfg.keep) {
+        return reject('KEEP_COUNT_MISMATCH', `at most ${roundCfg.keep} cards can be shared, got ${cards.length}`);
       }
       if (cards.length === 0 || cards.some((i) => i >= deck.cards.length) || new Set(cards).size !== cards.length) {
         return reject('UNKNOWN_CARD', "shared cards must be distinct cards from this game's deck");

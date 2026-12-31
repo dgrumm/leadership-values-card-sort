@@ -1,6 +1,6 @@
 /**
- * Slice 2 simulation checks (locked by David, Dec 25): G2, the config half of G3, the
- * privacy half of G4, R3, R4 and R5 from checks/slice-2.yaml.
+ * Slice 2 simulation checks (locked by David, Dec 25; R4 rewritten with him Dec 31): G2, the
+ * config half of G3, the privacy half of G4, R3, R4 and R5 from checks/slice-2.yaml.
  *
  * The simulation runs the real session Durable Object in the Workers test pool. Scripted
  * clients use the app's own sync client (shared/src/protocol/sync.ts) over real sockets, and a
@@ -13,9 +13,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SessionState } from '@values-cards/shared';
-import { openSim, runSim, type SimClient } from '../src/sim/harness';
+import { openSim, runSim, type SimClient, type SimOptions, type SimStats } from '../src/sim/harness';
 
-const SEEDS = Number(process.env['SIM_SEEDS'] ?? 200);
 
 /** What every client should agree on with the server once traffic stops. */
 function shared(state: SessionState | null) {
@@ -35,13 +34,13 @@ function invariants(server: SessionState, clients: SimClient[]): string[] {
   // Exactly one facilitator, the creator.
   const facilitators = ids.filter((id) => server.participants[id]!.role === 'facilitator');
   if (facilitators.length !== 1) problems.push(`${facilitators.length} facilitators`);
-  // Reveals are final round only, exact keep count, distinct deck indices, nothing else.
+  // Reveals are final round only, 1 card up to the keep count, distinct deck indices, nothing else.
   const last = server.config.rounds.length;
   for (const [id, byRound] of Object.entries(server.reveals)) {
     for (const [round, snap] of Object.entries(byRound)) {
       if (Number(round) !== last) problems.push(`${id} revealed round ${round}`);
       const keep = server.config.rounds[last - 1]!.keep;
-      if (keep !== 'any' && snap.cards.length !== keep) problems.push(`${id} revealed ${snap.cards.length} cards`);
+      if (snap.cards.length < 1 || (keep !== 'any' && snap.cards.length > keep)) problems.push(`${id} revealed ${snap.cards.length} cards`);
       if (new Set(snap.cards).size !== snap.cards.length) problems.push(`${id} revealed a card twice`);
     }
   }
@@ -55,28 +54,62 @@ function invariants(server: SessionState, clients: SimClient[]): string[] {
   return problems;
 }
 
+/**
+ * R4 (rewritten Dec 31 with David): 200 games on every push, across 6 kinds of game. More games
+ * of one shape only reshuffle the same moves, so the games differ in what can go wrong: group
+ * size, a late joiner, a server restart in the middle of faulty traffic, long dropouts with
+ * everyone coming back at once, and the facilitator dropping out. Every kind runs with the same
+ * random delays, drops, duplicates, reorders and reconnects.
+ */
+const FAULTS = { delay: 0.3, drop: 0.1, duplicate: 0.1, reorder: 0.2, reconnect: 0.05 };
+const KINDS: { name: string; games: number; options: Omit<SimOptions, 'seed' | 'faults'>; happened: (keyof SimStats)[] }[] = [
+  { name: 'two players', games: 34, options: { players: 2, steps: 60 }, happened: [] },
+  { name: 'twelve players', games: 34, options: { players: 12, steps: 160 }, happened: [] },
+  { name: 'two people join after the start', games: 33, options: { players: 4, steps: 80, lateJoiners: 2 }, happened: ['lateJoins'] },
+  { name: 'the server restarts in the middle of faulty traffic', games: 33, options: { players: 4, steps: 80, restarts: 1 }, happened: ['restarts'] },
+  {
+    name: 'long dropouts, then everyone reconnects at once',
+    games: 33,
+    options: { players: 5, steps: 100, dropouts: { count: 3, steps: 25 }, reconnectAll: true },
+    happened: ['dropouts', 'reconnectAlls'],
+  },
+  { name: 'the facilitator drops out mid-game', games: 33, options: { players: 4, steps: 80, facilitatorDropout: { steps: 30 } }, happened: ['facilitatorDropouts'] },
+];
+
 describe('R4: every client matches the server once traffic stops, and all invariants hold', () => {
-  it(`holds for ${SEEDS} seeds with delays, drops, duplicates, reorders and reconnects`, { timeout: 600_000 }, async () => {
-    const failures: string[] = [];
-    let faults = { delayed: 0, dropped: 0, duplicated: 0, reordered: 0, reconnects: 0 };
-    for (let seed = 1; seed <= SEEDS; seed++) {
-      const result = await runSim({ seed, players: 4, steps: 80, faults: { delay: 0.3, drop: 0.1, duplicate: 0.1, reorder: 0.2, reconnect: 0.05 } });
-      for (const key of Object.keys(faults) as (keyof typeof faults)[]) faults = { ...faults, [key]: faults[key] + result.stats[key] };
-      const server = result.server;
-      const problems = invariants(server, result.clients);
-      for (const c of result.clients) {
-        try {
-          expect(shared(c.view())).toEqual(shared(server));
-        } catch {
-          problems.push(`${c.label} disagrees with the server (version ${c.view()?.version} vs ${server.version})`);
-        }
-      }
-      if (problems.length) failures.push(`seed ${seed}: ${problems.join('; ')}`);
-    }
-    // The faults really happened; a scheduler that never drops anything proves nothing.
-    for (const [key, count] of Object.entries(faults)) expect(count, `${key} never happened`).toBeGreaterThan(0);
-    expect(failures).toEqual([]);
+  it('runs 200 games in all', () => {
+    expect(KINDS.reduce((n, k) => n + k.games, 0)).toBe(200);
   });
+
+  let firstSeed = 1;
+  for (const kind of KINDS) {
+    const seeds = { from: firstSeed, to: firstSeed + kind.games - 1 };
+    firstSeed += kind.games;
+    it(`holds for ${kind.games} games where ${kind.name} (seeds ${seeds.from} to ${seeds.to})`, { timeout: 300_000 }, async () => {
+      const failures: string[] = [];
+      const totals: Partial<Record<keyof SimStats, number>> = {};
+      for (let seed = seeds.from; seed <= seeds.to; seed++) {
+        const result = await runSim({ seed, faults: FAULTS, ...kind.options });
+        for (const [key, count] of Object.entries(result.stats) as [keyof SimStats, number][]) totals[key] = (totals[key] ?? 0) + count;
+        const server = result.server;
+        const problems = invariants(server, result.clients);
+        for (const c of result.clients) {
+          try {
+            expect(shared(c.view())).toEqual(shared(server));
+          } catch {
+            problems.push(`${c.label} disagrees with the server (version ${c.view()?.version} vs ${server.version})`);
+          }
+        }
+        if (problems.length) failures.push(`seed ${seed}: ${problems.join('; ')}`);
+      }
+      // The faults, and what makes this kind of game what it is, really happened: a scheduler
+      // that never drops anything, or a "restart" that never restarts, proves nothing.
+      for (const key of ['delayed', 'dropped', 'duplicated', 'reordered', 'reconnects', ...kind.happened] as (keyof SimStats)[]) {
+        expect(totals[key] ?? 0, `${key} never happened`).toBeGreaterThan(0);
+      }
+      expect(failures).toEqual([]);
+    });
+  }
 });
 
 describe('G2: two players with the same name', () => {

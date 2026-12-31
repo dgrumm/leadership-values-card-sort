@@ -150,6 +150,13 @@ export class SessionServer extends Server<Env> {
   }
 
   private send(connection: Connection, message: ServerMessage): void {
-    connection.send(JSON.stringify(ServerMessageSchema.parse(message)));
+    const raw = JSON.stringify(ServerMessageSchema.parse(message));
+    // A socket can close between its message arriving and the answer (a phone losing signal):
+    // the answer is simply lost, and the client resyncs when it reconnects.
+    try {
+      connection.send(raw);
+    } catch {
+      // Closed already.
+    }
   }
 }
