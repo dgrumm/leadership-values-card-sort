@@ -39,6 +39,8 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const CANT_REACH = "We couldn't reach the session. Check your connection and try again.";
 /** Don't send the same progress twice within this long while waiting to hear it back. */
 const RESEND_AFTER_MS = 3_000;
+/** Server refusals of a share, which the player must hear about. */
+const SHARE_REFUSALS = new Set(['KEEP_COUNT_MISMATCH', 'FINAL_ROUND_ONLY', 'UNKNOWN_CARD', 'RANK_MISMATCH']);
 
 export interface SoloProps {
   game: SoloGame;
@@ -55,6 +57,8 @@ export interface GroupProps {
   isFacilitator: boolean;
   link: LinkStatus;
   share: SavedGroupGame['share'];
+  /** Why the server refused this player's last share, in plain words, if it did (I4). */
+  shareError: string | null;
   shareResult(): void;
   keepPrivate(): void;
   stopSharing(): void;
@@ -177,6 +181,9 @@ export function App() {
   const [link, setLink] = useState<LinkStatus>('online');
   const [soloGame, setSoloGame] = useState<SoloGame | null>(readSavedSolo);
   const [group, setGroup] = useState<GroupRecord | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+  // Set below; the connection's error handler reaches it through this ref.
+  const onShareRefused = useRef<(message: string) => void>(() => undefined);
   const connection = useRef<SessionConnection | null>(null);
   const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The latest group sort and the last report sent, read synchronously so fast taps never act on a stale copy.
@@ -223,7 +230,12 @@ export function App() {
             setError("We couldn't get you back into that session. Join it again with its code.");
             return;
           }
-          // Once in a session, a refused intent is not news for the player: the screen already shows the truth.
+          // A refused share is news: the player is waiting to see their cards on the wall (I4).
+          if (!first && SHARE_REFUSALS.has(errCode)) {
+            onShareRefused.current(message);
+            return;
+          }
+          // Any other refused intent in a session isn't news: the screen already shows the truth.
           if (!first && errCode !== 'NETWORK') return;
           setError(errCode === 'NETWORK' ? CANT_REACH : message);
         },
@@ -388,10 +400,18 @@ export function App() {
     [storeGroup, reconcile],
   );
 
+  // Back to private, and say why, so the screen never waits on a share that won't land.
+  onShareRefused.current = (message: string) => {
+    const record = groupRef.current;
+    if (record && record.share === 'shared') storeGroup({ ...record, share: 'private' });
+    setShareError(message);
+  };
+
   const setShare = useCallback(
     (share: SavedGroupGame['share']) => {
       const record = groupRef.current;
       if (!record) return;
+      setShareError(null);
       storeGroup({ ...record, share });
       dispatch({ type: 'stepChanged', step: groupStep(record.game, share) });
       reconcile(true);
@@ -438,12 +458,13 @@ export function App() {
             isFacilitator: me !== null && session!.participants[me]?.role === 'facilitator',
             link,
             share: group!.share,
+            shareError,
             shareResult: () => setShare('shared'),
             keepPrivate: () => setShare('private'),
             stopSharing: () => setShare('unshared'),
           }
         : null,
-    [inGroup, me, session, link, group, setShare],
+    [inGroup, me, session, link, group, setShare, shareError],
   );
 
   const actions: ScreenProps['actions'] = {

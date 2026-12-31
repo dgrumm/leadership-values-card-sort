@@ -79,3 +79,46 @@ describe('session protocol', () => {
     expect(await late.next()).toMatchObject({ type: 'error', code: 'EXPIRED' });
   });
 });
+
+describe('sharing fewer cards than the final round keeps (David, Dec 31)', () => {
+  it('two players who finish with 1 and 2 cards both share, and each sees the other', async () => {
+    const { code, creatorToken } = await createSession();
+    const host = await join(code, 'Avery', creatorToken);
+    await host.socket.next(); // the patch for the host's own join
+    const guest = await join(code, 'Blake');
+    await host.socket.next(); // the guest's join, seen by the host
+    await guest.socket.next(); // and by the guest
+    const hostToken = host.welcome.participantToken as string;
+    const guestToken = guest.welcome.participantToken as string;
+
+    host.socket.send({ type: 'startGame', intentId: id(), token: hostToken });
+    await host.socket.next();
+    await guest.socket.next();
+
+    host.socket.send({ type: 'reveal', intentId: id(), token: hostToken, round: 3, snapshot: { cards: [5], ranked: true, revealedAt: 1 } });
+    const hostSees = await host.socket.next();
+    const guestSees = await guest.socket.next();
+    for (const message of [hostSees, guestSees]) {
+      expect(message.type).toBe('patch');
+      expect(message.patch.reveals[host.welcome.participantId][3].cards).toEqual([5]);
+    }
+
+    guest.socket.send({ type: 'reveal', intentId: id(), token: guestToken, round: 3, snapshot: { cards: [7, 2], ranked: true, revealedAt: 2 } });
+    for (const socket of [host.socket, guest.socket]) {
+      const message = await socket.next();
+      expect(message.type).toBe('patch');
+      expect(message.patch.reveals[guest.welcome.participantId][3].cards).toEqual([7, 2]);
+    }
+  });
+
+  it('still refuses more cards than the final round keeps', async () => {
+    const { code, creatorToken } = await createSession();
+    const host = await join(code, 'Avery', creatorToken);
+    await host.socket.next();
+    const token = host.welcome.participantToken as string;
+    host.socket.send({ type: 'startGame', intentId: id(), token });
+    await host.socket.next();
+    host.socket.send({ type: 'reveal', intentId: id(), token, round: 3, snapshot: { cards: [1, 2, 3, 4], ranked: true, revealedAt: 1 } });
+    expect(await host.socket.next()).toMatchObject({ type: 'error', code: 'KEEP_COUNT_MISMATCH' });
+  });
+});

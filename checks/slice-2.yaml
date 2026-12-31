@@ -52,8 +52,10 @@ checks:
     check: "A player who closes the tab and reopens the link an hour later resumes where they were"
     proven_by: "Sim with a fake clock"
   - id: R4
-    check: "Under random delays, drops, duplicates, reorders and reconnects, every client matches the server once traffic stops, and all invariants hold"
-    proven_by: "Sim, 200 seeds per commit, 5,000 nightly"
+    # Rewritten Dec 31 with David: the plan's "5,000 nightly" replayed games of one shape, which
+    # adds time and not confidence. The games now vary in what can go wrong instead.
+    check: "Under random delays, drops, duplicates, reorders and reconnects, every client matches the server once traffic stops, and all invariants hold, across 6 kinds of game: two players, twelve players, people joining after the start, a server restart during faulty traffic, long dropouts with everyone reconnecting at once, and the facilitator dropping out"
+    proven_by: "Sim, 200 games on every push, about 33 of each kind"
   - id: R5
     check: "The session server restarting mid-game restores state from storage, and clients resync"
     proven_by: "Sim"

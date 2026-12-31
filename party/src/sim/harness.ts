@@ -36,6 +36,11 @@ export interface SimStats {
   duplicated: number;
   reordered: number;
   reconnects: number;
+  lateJoins: number;
+  restarts: number;
+  dropouts: number;
+  reconnectAlls: number;
+  facilitatorDropouts: number;
 }
 
 /** A small seeded random number generator (mulberry32). */
@@ -61,7 +66,7 @@ const pause = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms)
 class Scheduler {
   tick = 0;
   faults: Faults = NO_FAULTS;
-  readonly stats: SimStats = { delayed: 0, dropped: 0, duplicated: 0, reordered: 0, reconnects: 0 };
+  readonly stats: SimStats = { delayed: 0, dropped: 0, duplicated: 0, reordered: 0, reconnects: 0, lateJoins: 0, restarts: 0, dropouts: 0, reconnectAlls: 0, facilitatorDropouts: 0 };
   constructor(readonly random: () => number) {}
 
   /** Puts a message on a queue, maybe late, twice, out of order or not at all. */
@@ -132,7 +137,13 @@ class Client implements SimClient {
   ) {}
 
   async open(fresh = false): Promise<void> {
-    let ws = fresh ? undefined : IDLE.get(this.code)?.pop();
+    // A kept socket is only good while it's open: a server restart closes them all.
+    let ws: WebSocket | undefined;
+    const idle = fresh ? [] : (IDLE.get(this.code) ?? []);
+    while (!ws && idle.length > 0) {
+      const candidate = idle.pop()!;
+      if (candidate.readyState === WebSocket.OPEN) ws = candidate;
+    }
     if (!ws) {
       const response = await SELF.fetch(`http://sim/api/session/${this.code}/ws`, { headers: { Upgrade: 'websocket' } });
       ws = response.webSocket ?? undefined;
@@ -158,7 +169,12 @@ class Client implements SimClient {
   /** Sends straight away, past the scheduler: used to set a run up before the faults start. */
   sendNow(message: Record<string, unknown>): void {
     this.traffic++;
-    this.ws?.send(JSON.stringify(message));
+    this.write(JSON.stringify(message));
+  }
+
+  /** Like the app, sends only on an open socket; anything else is lost, as on a real dropped line. */
+  private write(raw: string): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(raw);
   }
 
   send(intent: Record<string, unknown>): void {
@@ -185,7 +201,7 @@ class Client implements SimClient {
 
   /** Delivers what is due in both directions. */
   pump(): void {
-    for (const raw of this.scheduler.due(this.outbound)) this.ws?.send(raw);
+    for (const raw of this.scheduler.due(this.outbound)) this.write(raw);
     for (const raw of this.scheduler.due(this.inbound)) this.handle(raw);
   }
 
@@ -369,6 +385,7 @@ class SimRun implements Sim {
       instance.session = null;
       await instance.onStart();
     });
+    IDLE.delete(this.code);
     for (const c of this.clients) c.disconnect();
     await this.read();
   }
@@ -425,66 +442,149 @@ export interface SimResult {
   stats: SimStats;
 }
 
-export async function runSim(options: { seed: number; players: number; steps: number; faults: Faults }): Promise<SimResult> {
+export interface SimOptions {
+  seed: number;
+  players: number;
+  steps: number;
+  faults: Faults;
+  /** People who join while the game is under way, at random steps. */
+  lateJoiners?: number;
+  /** Server restarts in the middle of the faulty traffic; every client then reconnects. */
+  restarts?: number;
+  /** Players who go offline for a stretch of steps, sorting on as the app lets them. */
+  dropouts?: { count: number; steps: number };
+  /** Near the end, every client drops and reconnects in the same moment. */
+  reconnectAll?: boolean;
+  /** The facilitator goes offline mid-game for this many steps. */
+  facilitatorDropout?: { steps: number };
+}
+
+/** One device's turn: sort a card, undo, or change the share choice, as the app would report it. */
+function play(d: Device, s: number, random: () => number): void {
+  const roll = random();
+  if (d.done) {
+    d.shared = !d.shared;
+    if (d.shared) d.client.send({ type: 'reveal', round: 3, snapshot: { cards: d.cards, ranked: true, revealedAt: s } });
+    else d.client.send({ type: 'unreveal', round: 3 });
+    return;
+  }
+  if (roll < 0.15 && d.sorted > 0) {
+    d.sorted--;
+    d.kept = Math.min(d.kept, d.sorted);
+    sendProgress(d);
+    return;
+  }
+  const total = ROUND_SIZES[d.round - 1]!;
+  if (d.sorted < total) {
+    d.sorted++;
+    if (random() < 0.5) d.kept++;
+  } else if (d.round < ROUND_SIZES.length) {
+    d.round++;
+    d.sorted = 0;
+    d.kept = 0;
+  } else {
+    d.done = true;
+    d.kept = d.cards.length;
+  }
+  sendProgress(d);
+  // Speed the game along: a player often sorts several cards between messages.
+  if (!d.done && d.round === 1 && d.sorted < 40 && random() < 0.6) {
+    d.sorted = Math.min(40, d.sorted + 6);
+    d.kept = Math.min(d.kept + 2, d.sorted);
+    sendProgress(d);
+  }
+}
+
+export async function runSim(options: SimOptions): Promise<SimResult> {
   const sim = (await openSim({ seed: options.seed })) as SimRun;
   const random = sim.scheduler.random;
+  const stats = sim.scheduler.stats;
   const devices: Device[] = [];
-  for (let i = 0; i < options.players; i++) {
-    const client = await sim.join(`P${i + 1}`, { creator: i === 0 });
+  const newDevice = (client: Client): Device => {
+    // Players may finish the last round with fewer than 3 cards, and still share (David, Dec 31).
     const start = Math.floor(random() * 37);
-    devices.push({ client, round: 1, sorted: 0, kept: 0, done: false, seq: 0, shared: false, cards: [start, start + 1, start + 2] });
-  }
+    const count = 1 + Math.floor(random() * 3);
+    return { client, round: 1, sorted: 0, kept: 0, done: false, seq: 0, shared: false, cards: [start, start + 1, start + 2].slice(0, count) };
+  };
+  for (let i = 0; i < options.players; i++) devices.push(newDevice(await sim.join(`P${i + 1}`, { creator: i === 0 })));
   devices[0]!.client.send({ type: 'startGame' });
   await sim.settle();
 
+  // When each special event happens, chosen up front from the seed so a seed replays exactly.
+  const at = (n: number) => Array.from({ length: n }, () => 5 + Math.floor(random() * (options.steps - 20))).sort((a, b) => a - b);
+  const joinAt = at(options.lateJoiners ?? 0);
+  const restartAt = at(options.restarts ?? 0);
+  const dropAt = at(options.dropouts?.count ?? 0);
+  const reconnectAllAt = options.reconnectAll ? options.steps - 10 : -1;
+  const facilitatorAt = options.facilitatorDropout ? Math.floor(options.steps / 3) : -1;
+  /** Devices that are offline, and the step at which each comes back. */
+  const offline = new Map<Device, number>();
+
   sim.scheduler.faults = options.faults;
   for (let s = 0; s < options.steps; s++) {
-    const d = devices[Math.floor(random() * devices.length)]!;
-    const roll = random();
-    if (roll < options.faults.reconnect) {
-      sim.scheduler.stats.reconnects++;
-      await d.client.reconnect();
-    } else if (d.done) {
-      d.shared = !d.shared;
-      if (d.shared) d.client.send({ type: 'reveal', round: 3, snapshot: { cards: d.cards, ranked: true, revealedAt: s } });
-      else d.client.send({ type: 'unreveal', round: 3 });
-    } else if (roll < 0.15 && d.sorted > 0) {
-      // Undo: one card back.
-      d.sorted--;
-      d.kept = Math.min(d.kept, d.sorted);
-      sendProgress(d);
-    } else {
-      const total = ROUND_SIZES[d.round - 1]!;
-      if (d.sorted < total) {
-        d.sorted++;
-        if (random() < 0.5) d.kept++;
-      } else if (d.round < ROUND_SIZES.length) {
-        d.round++;
-        d.sorted = 0;
-        d.kept = 0;
-      } else {
-        d.done = true;
-        d.kept = 3;
-      }
-      sendProgress(d);
+    for (let n = joinAt.filter((t) => t === s).length; n > 0; n--) {
+      // Joining is set up cleanly (the person isn't in the game until they're welcomed); the
+      // faults resume straight after.
+      sim.scheduler.faults = NO_FAULTS;
+      devices.push(newDevice(await sim.join(`Late${devices.length + 1}`)));
+      sim.scheduler.faults = options.faults;
+      stats.lateJoins++;
     }
-    // Speed the game along: every player sorts several cards a step.
-    if (!d.done && d.round === 1 && d.sorted < 40 && random() < 0.6) {
-      d.sorted = Math.min(40, d.sorted + 6);
-      d.kept = Math.min(d.kept + 2, d.sorted);
-      sendProgress(d);
+    for (let n = restartAt.filter((t) => t === s).length; n > 0; n--) {
+      await sim.restartServer();
+      stats.restarts++;
+      // Every app notices its socket closed and comes back, through the same faulty network.
+      for (const d of devices) if (!offline.has(d)) await d.client.reconnect();
+    }
+    for (let n = dropAt.filter((t) => t === s).length; n > 0; n--) {
+      const online = devices.filter((d) => !offline.has(d));
+      const d = online[Math.floor(random() * online.length)];
+      if (!d) continue;
+      d.client.disconnect();
+      offline.set(d, s + options.dropouts!.steps);
+      stats.dropouts++;
+    }
+    if (s === facilitatorAt && !offline.has(devices[0]!)) {
+      devices[0]!.client.disconnect();
+      offline.set(devices[0]!, s + options.facilitatorDropout!.steps);
+      stats.facilitatorDropouts++;
+    }
+    for (const [d, back] of [...offline]) {
+      if (s >= back) {
+        offline.delete(d);
+        await d.client.reconnect();
+      }
+    }
+    if (s === reconnectAllAt) {
+      for (const d of devices) {
+        offline.delete(d);
+        d.client.disconnect();
+      }
+      for (const d of devices) await d.client.reconnect();
+      stats.reconnectAlls++;
+    }
+
+    const d = devices[Math.floor(random() * devices.length)]!;
+    if (!offline.has(d) && random() < options.faults.reconnect) {
+      stats.reconnects++;
+      await d.client.reconnect();
+    } else {
+      // An offline device keeps sorting; what it sends goes nowhere until it reconnects.
+      play(d, s, random);
     }
     await sim.step();
   }
 
-  // Traffic stops: faults off, then every device does what the app does on hearing back.
+  // Traffic stops: anyone still offline comes back, faults off, then every device does what the
+  // app does on hearing back.
+  for (const d of offline.keys()) await d.client.reconnect();
   sim.scheduler.faults = NO_FAULTS;
   for (let round = 0; round < 4; round++) {
     await sim.settle();
     for (const d of devices) reconcile(d);
   }
   await sim.settle();
-  const result = { server: sim.server(), clients: devices.map((d) => d.client), stats: { ...sim.scheduler.stats } };
+  const result = { server: sim.server(), clients: devices.map((d) => d.client), stats: { ...stats } };
   await sim.close();
   return result;
 }

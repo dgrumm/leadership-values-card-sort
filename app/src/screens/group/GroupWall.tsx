@@ -57,6 +57,11 @@ export function GroupWall({ session, me, group, solo, actions }: ScreenProps) {
               <Button onClick={group.shareResult}>{group.share === 'unshared' ? 'Share again' : 'Share mine'}</Button>
             </div>
           )}
+          {group.shareError ? (
+            <p role="alert" className="rounded-card border border-line bg-highlight p-4 text-ink">
+              We couldn't share your cards, so they're still private. Try Share mine again; if it fails again, tell the host.
+            </p>
+          ) : null}
           {!mineShared && mine.length > 0 ? (
             <Plaque label="Your final cards, private" name="Yours, only on this device" hue={me ? session.participants[me]!.avatarHue : 0} cards={mine} summary="" />
           ) : null}

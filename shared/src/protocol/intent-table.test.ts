@@ -18,7 +18,7 @@ const EXPECTED: Record<IntentRow, [string, string, string, string]> = {
   updateConfig: ['facilitator only', 'rejected: locked', 'rejected: concluded', 'rejected: expired'],
   startGame: ['facilitator only', 'rejected: started', 'rejected: concluded', 'rejected: expired'],
   reportProgress: ['rejected: not started', 'ok, own only', 'rejected: concluded', 'rejected: expired'],
-  reveal: ['rejected: not started', 'ok, own, final round only, exact keep count', 'rejected: concluded', 'rejected: expired'],
+  reveal: ['rejected: not started', 'ok, own, final round only, up to the keep count', 'rejected: concluded', 'rejected: expired'],
   unreveal: ['rejected: not started', 'ok, own only', 'rejected: concluded', 'rejected: expired'],
   'nudge, setTimer': ['facilitator only', 'facilitator only', 'rejected: concluded', 'rejected: expired'],
   openRound: ['rejected: not started', 'facilitator only', 'rejected: concluded', 'rejected: expired'],
@@ -134,8 +134,10 @@ describe('intent by phase table (F6): 11 rows x 4 phases', () => {
             for (const intent of intentFor(row, P, phase)) rejectedWith(state, intent, 'FORBIDDEN');
             for (const intent of intentFor(row, F, phase)) accepted(state, intent);
             return;
-          case 'ok, own, final round only, exact keep count': {
+          case 'ok, own, final round only, up to the keep count': {
             accepted(state, intentFor(row, Q, phase)[0]!);
+            // Fewer than the keep count is fine: a player can finish the last round with 1 card.
+            accepted(state, { type: 'reveal', intentId: id(), participantId: Q, round: 3, snapshot: { cards: [4], ranked: true, revealedAt: 5 } });
             rejectedWith(state, { type: 'reveal', intentId: id(), participantId: Q, round: 2, snapshot: { cards: [1, 2, 3], ranked: false, revealedAt: 5 } }, 'FINAL_ROUND_ONLY');
             rejectedWith(state, { type: 'reveal', intentId: id(), participantId: Q, round: 3, snapshot: { cards: [1, 2, 3], ranked: true, revealedAt: 5 } }, 'KEEP_COUNT_MISMATCH');
             return;
