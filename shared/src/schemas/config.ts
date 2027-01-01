@@ -14,6 +14,14 @@ export const RoundConfigSchema = z.object({
 });
 export type RoundConfig = z.infer<typeof RoundConfigSchema>;
 
+/** Players a session holds besides the host, unless the game says otherwise (David, Jan 1). */
+export const DEFAULT_MAX_PLAYERS = 12;
+/**
+ * The most a game may set. A full session at this cap with the largest deck still fits one
+ * Durable Object storage value (128 KB), which checks/slice-2b.yaml N8 measures.
+ */
+export const MAX_PLAYERS_LIMIT = 24;
+
 /**
  * `'any'` keep and `rank: true` are only meaningful relative to a round's
  * position in the whole sequence, so they're enforced here (custom issue
@@ -26,6 +34,8 @@ export const GameConfigSchema = z
     rounds: z.array(RoundConfigSchema),
     theme: ThemeConfigSchema,
     facilitated: z.boolean(),
+    /** Players the session holds besides the host; DEFAULT_MAX_PLAYERS when left out. */
+    maxPlayers: z.number().int().min(1).max(MAX_PLAYERS_LIMIT).optional(),
   })
   .superRefine((config, ctx) => {
     const { rounds, deck } = config;

@@ -1,6 +1,7 @@
 import type { Event, Intent } from '../schemas/messages.js';
 import type { Participant, SessionPhase, SessionState } from '../schemas/session.js';
 import { PROCESSED_INTENTS_CAP } from '../schemas/session.js';
+import { DEFAULT_MAX_PLAYERS } from '../schemas/config.js';
 import { INTENT_TABLE, canMovePhase, rowFor } from '../protocol/intent-table.js';
 
 export interface Rejection {
@@ -27,6 +28,7 @@ const MESSAGES: Record<string, string> = {
   EXPIRED: 'this session has expired',
   NO_REVEALS: 'nobody has shared yet',
   FORBIDDEN: 'only the facilitator can do that',
+  FULL: 'this session is full',
 };
 
 function reject(code: string, message = MESSAGES[code] ?? code): ApplyIntentResult {
@@ -78,6 +80,12 @@ export function applyIntent(state: SessionState, intent: Intent, deps: ApplyInte
 
   switch (intent.type) {
     case 'join': {
+      // The host can always come in; everyone else counts against the game's cap (N8). Someone
+      // already in comes back with rejoin, which the cap never touches.
+      if (intent.isCreator !== true) {
+        const players = Object.values(state.participants).filter((p) => p.role !== 'facilitator').length;
+        if (players >= (state.config.maxPlayers ?? DEFAULT_MAX_PLAYERS)) return reject('FULL');
+      }
       const participantId = deps.newParticipantId();
       const startRound = state.config.facilitated ? state.openRound : 1;
       const participant: Participant = {

@@ -18,7 +18,7 @@ import {
 } from '@values-cards/shared';
 import { CLASSIC_TEMPLATE } from '@values-cards/decks/templates.js';
 import { SessionConnection, createSession, type LinkStatus } from './session/connection';
-import { clearSoloGame, forgetLastSession, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, type SavedGroupGame } from './session/credentials';
+import { clearSoloGame, forgetLastSession, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, watchGroupGame, type SavedGroupGame } from './session/credentials';
 import { MotionProvider } from './theme/motion';
 import { Landing } from './screens/Landing';
 import { Naming } from './screens/Naming';
@@ -41,6 +41,29 @@ const CANT_REACH = "We couldn't reach the session. Check your connection and try
 const RESEND_AFTER_MS = 3_000;
 /** Server refusals of a share, which the player must hear about. */
 const SHARE_REFUSALS = new Set(['KEEP_COUNT_MISMATCH', 'FINAL_ROUND_ONLY', 'UNKNOWN_CARD', 'RANK_MISMATCH']);
+const SHARE_REFUSED = "We couldn't share your cards, so they're still private. Try Share mine again; if it fails again, tell the host.";
+/** Refusals that change nothing on screen: the server already did what was asked (N1). */
+const ALREADY_DONE = new Set(['STARTED', 'ALREADY_REVEALED']);
+/** This device's pass to the session no longer works (a replaced secret, a lost roster entry): N2. */
+const PASS_REFUSED = new Set(['AUTH', 'UNKNOWN_PARTICIPANT']);
+const LOST_PLACE = "We lost your place in this session, so nothing you do reaches the group right now. Join it again to carry on; your sort is kept on this device.";
+const ENDED_MIDWAY = 'This session has ended, so nothing more goes to the group.';
+const NOT_SENT = "Something you did didn't reach the group. Keep going; if it happens again, reload the page.";
+
+/** A first join's refusal, in plain words: never a raw code or a schema message (N1, N7, N8). */
+function joinRefusal(code: string): string {
+  switch (code) {
+    case 'FULL':
+      return 'This session is full. Ask the host whether there is room for one more.';
+    case 'CONCLUDED':
+      return 'This session has ended, so it can no longer be joined.';
+    case 'STARTED':
+    case 'LOCKED':
+      return 'This session has already started.';
+    default:
+      return "We couldn't join that session. Check the code and try again.";
+  }
+}
 
 export interface SoloProps {
   game: SoloGame;
@@ -62,6 +85,13 @@ export interface GroupProps {
   shareResult(): void;
   keepPrivate(): void;
   stopSharing(): void;
+}
+
+/** Something the player must hear about during a session, beyond a refused share (N1, N2). */
+export interface SessionProblem {
+  message: string;
+  /** This device's pass stopped working: offer to join again, keeping the sort. */
+  rejoin: boolean;
 }
 
 export interface ScreenProps {
@@ -93,6 +123,9 @@ export interface ScreenProps {
   };
   /** A group session this device joined in the last day, for the landing page to offer. */
   lastSession: string | null;
+  /** A refusal in a session the player must hear about, if any. */
+  problem: SessionProblem | null;
+  problemActions: { joinAgain(): void; dismiss(): void };
 }
 
 const SCREENS: Record<Screen, (props: ScreenProps) => React.ReactElement> = {
@@ -182,8 +215,9 @@ export function App() {
   const [soloGame, setSoloGame] = useState<SoloGame | null>(readSavedSolo);
   const [group, setGroup] = useState<GroupRecord | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<SessionProblem | null>(null);
   // Set below; the connection's error handler reaches it through this ref.
-  const onShareRefused = useRef<(message: string) => void>(() => undefined);
+  const onShareRefused = useRef<(message: string, onlyIfWaiting?: boolean) => boolean>(() => false);
   const connection = useRef<SessionConnection | null>(null);
   const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The latest group sort and the last report sent, read synchronously so fast taps never act on a stale copy.
@@ -215,7 +249,7 @@ export function App() {
           dispatch(first ? { type: 'joined', code, phase: s.phase } : { type: 'phaseChanged', phase: s.phase });
           first = false;
         },
-        onError: (errCode, message) => {
+        onError: (errCode) => {
           stopWaiting();
           resuming.current = null;
           // The session is gone, or this device's pass to it no longer works: stop trying, and
@@ -230,14 +264,29 @@ export function App() {
             setError("We couldn't get you back into that session. Join it again with its code.");
             return;
           }
-          // A refused share is news: the player is waiting to see their cards on the wall (I4).
-          if (!first && SHARE_REFUSALS.has(errCode)) {
-            onShareRefused.current(message);
+          if (first) {
+            setError(errCode === 'NETWORK' ? CANT_REACH : joinRefusal(errCode));
             return;
           }
-          // Any other refused intent in a session isn't news: the screen already shows the truth.
-          if (!first && errCode !== 'NETWORK') return;
-          setError(errCode === 'NETWORK' ? CANT_REACH : message);
+          if (errCode === 'NETWORK' || ALREADY_DONE.has(errCode)) return;
+          // A refused share is news: the player is waiting to see their cards on the wall (I4).
+          if (SHARE_REFUSALS.has(errCode)) {
+            onShareRefused.current(SHARE_REFUSED);
+            return;
+          }
+          if (PASS_REFUSED.has(errCode)) {
+            // Nothing this connection sends will be taken, so stop it rather than look connected.
+            conn.close();
+            if (connection.current === conn) connection.current = null;
+            setProblem({ message: LOST_PLACE, rejoin: true });
+            return;
+          }
+          if (errCode === 'CONCLUDED') {
+            // A share waiting to land when the session ends stays private, and says why.
+            if (!onShareRefused.current(ENDED_MIDWAY, true)) setProblem({ message: ENDED_MIDWAY, rejoin: false });
+            return;
+          }
+          setProblem({ message: NOT_SENT, rejoin: false });
         },
         onStatus: setLink,
       });
@@ -329,6 +378,32 @@ export function App() {
   }, []);
 
   /**
+   * The same person may have this session open in two tabs (opening the link again does that).
+   * Both save to the same place; a save the other tab made later is the latest thing the player
+   * did, so this tab takes it, and its screen catches up (N3).
+   */
+  const adoptOtherTab = useCallback(
+    (code: string): boolean => {
+      const record = groupRef.current;
+      const s = sessionRef.current;
+      if (!record || record.code !== code || !s) return false;
+      const saved = loadGroupGame(code);
+      if (!saved || saved.seq <= record.seq) return false;
+      const game = parseSoloGame(saved.game, s.config.deck.cards.length);
+      if (!game) return false;
+      const next = { code, game, seq: saved.seq, share: saved.share };
+      groupRef.current = next;
+      setGroup(next);
+      dispatch({ type: 'stepChanged', step: groupStep(game, saved.share) });
+      return true;
+    },
+    [],
+  );
+
+  const groupCode = group?.code ?? null;
+  useEffect(() => (groupCode ? watchGroupGame(groupCode, () => void adoptOtherTab(groupCode)) : undefined), [groupCode, adoptOtherTab]);
+
+  /**
    * Makes the server show what this device knows: its progress counts and its share choice.
    * Runs after every change and every update heard, so anything lost while offline goes again.
    */
@@ -338,6 +413,9 @@ export function App() {
       const record = groupRef.current;
       const conn = connection.current;
       if (!record || !s || !me || !conn || s.code !== record.code || s.phase !== 'active') return;
+      // Another tab of this browser moved on since this one last looked: take its sort rather
+      // than send an older one (N3).
+      if (adoptOtherTab(record.code)) return;
       const report = progressOf(record.game);
       const server = s.participants[me]?.progress;
       if (!progressMatches(server, report)) {
@@ -364,7 +442,7 @@ export function App() {
         }
       }
     },
-    [me, storeGroup],
+    [me, storeGroup, adoptOtherTab],
   );
 
   // Starting or resuming this player's own sort once the facilitator starts the game, and
@@ -401,10 +479,14 @@ export function App() {
   );
 
   // Back to private, and say why, so the screen never waits on a share that won't land.
-  onShareRefused.current = (message: string) => {
+  onShareRefused.current = (message: string, onlyIfWaiting = false) => {
     const record = groupRef.current;
+    const s = sessionRef.current;
+    const waiting = !!record && record.share === 'shared' && !!me && !!s && !s.reveals[me]?.[s.config.rounds.length];
+    if (onlyIfWaiting && !waiting) return false;
     if (record && record.share === 'shared') storeGroup({ ...record, share: 'private' });
     setShareError(message);
+    return true;
   };
 
   const setShare = useCallback(
@@ -426,6 +508,7 @@ export function App() {
     setSession(null);
     setMe(null);
     setError(null);
+    setProblem(null);
     setLink('online');
     groupRef.current = null;
     setGroup(null);
@@ -499,10 +582,24 @@ export function App() {
     },
   };
 
+  const problemActions: ScreenProps['problemActions'] = {
+    // Join the same session again as a new entry; the sort saved on this device comes back (N2).
+    joinAgain: () => {
+      const s = sessionRef.current;
+      setProblem(null);
+      if (!s) return;
+      const name = (me && s.participants[me]?.name) || 'Player';
+      saveCredentials(s.code, { participantId: undefined, participantToken: undefined });
+      setMe(null);
+      connect(s.code, { type: 'join', intentId: crypto.randomUUID(), name });
+    },
+    dismiss: () => setProblem(null),
+  };
+
   const screen = screenFor(player);
   const inviteLink = session ? `${location.origin}/join/${session.code}` : null;
   const lastSession = player.kind === 'landing' ? loadLastSession() : null;
-  const props: ScreenProps = { player, session, me, error, connecting, link, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession };
+  const props: ScreenProps = { player, session, me, error, connecting, link, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession, problem, problemActions };
   if (player.kind === 'inSession') {
     // Until this player's sort is ready (a moment after Start or a reload), say so rather than flash an empty screen.
     const GroupScreen = groupProps ? (GROUP_SCREENS[screen] ?? SCREENS[screen]) : screen === 'lobby' || screen === 'wall' ? SCREENS[screen] : GroupLoading;
