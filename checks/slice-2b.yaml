@@ -1,0 +1,48 @@
+# Slice 2b checks (unhappy paths), locked by David on Jan 1, 2027 ("Lock and build").
+# Source: the unhappy-path review of Jan 1 and David's answers the same day: "Add the whole
+# batch"; host away shown to everyone with taking over as host left for slice 3; "the cap
+# should be configurable and enforced as you suggest" (default 12 players plus the host).
+# Every earlier locked check and file is unchanged. R4 (checks/slice-2.yaml) is unchanged;
+# N10 adds a separate simulation file next to it.
+# Tests: app/src/negative/ (the real App against a stand-in server that runs the real
+# reducer), party/sim/negative.server.test.ts (the real session server),
+# party/sim/negative.sim.test.ts (simulation), e2e/journeys/unhappy-paths.spec.ts (journeys).
+# app/src/negative joins the locked folders.
+slice: 2b
+kind: acceptance
+status: locked
+locked_on: 2027-01-01
+locked_by: David
+checks:
+  - id: N1
+    check: "During a session, every refusal the server sends either shows the player a message in plain words within 5 s (UNKNOWN_PARTICIPANT, CONCLUDED, NOT_STARTED, LOCKED, FORBIDDEN, INVALID_INTENT, INVALID_MESSAGE and the share refusals) or, where the screen already shows the outcome (STARTED, ALREADY_REVEALED), shows nothing; no message shows a raw code"
+    proven_by: "App tests against the stand-in server, one per refusal"
+  - id: N2
+    check: "If the session's token secret is replaced mid-game, the player is told to join again within 10 s, whether they are reconnecting or still connected; pressing Join again puts them back at the same point in their sort, as one person on the roster"
+    proven_by: "Server test (an old token is refused on rejoin and on intents) plus app tests"
+  - id: N3
+    check: "One player with the session open in two tabs of one browser: each tab catches up with the other within 2 s, the facilitator's count for them never goes backwards, and a reload of either tab keeps the latest sort"
+    proven_by: "E2E, two tabs in one browser context"
+  - id: N4
+    check: "When the host's connection drops, every player sees that the host is away within 10 s, in the lobby and in play, and keeps sorting; it clears within 5 s of the host coming back. Taking over as host is slice 3."
+    proven_by: "App tests plus E2E"
+  - id: N5
+    check: "The lobby's 'N people here' and its Start button count only people who are connected; someone who left shows as Away"
+    proven_by: "App test plus E2E"
+  - id: N6
+    check: "A connection that goes silent with no offline event (a phone asleep) is noticed within 35 s; the app reconnects and nothing sorted meanwhile is lost"
+    # The journey holds the socket silent with routeWebSocket: a network fault like R1's going
+    # offline, not a test hook in the page.
+    proven_by: "App test with a fake clock, plus E2E with the socket held silent"
+  - id: N7
+    check: "A mistyped code, a session that ends while a player is sorting, and a concluded session joined late each say so in plain words within 5 s, and nothing keeps spinning"
+    proven_by: "App tests and server tests; E2E for the mistyped code"
+  - id: N8
+    check: "The room cap is a game setting, 12 players plus the host by default; the next person to join is told the session is full and nobody already in notices; someone already in can always rejoin; a full session at the largest cap the setting allows, with the largest deck, stays under the 128 KB storage limit"
+    proven_by: "Server tests plus app tests"
+  - id: N9
+    check: "Stop sharing then Share again, pressed back to back, ends shared on every wall within 2 s"
+    proven_by: "Server test on one connection, plus the simulation's share toggling"
+  - id: N10
+    check: "Across the same 6 kinds of game as R4, no simulated client hears an error other than ALREADY_REVEALED, and the server accepts shares of 1, 2 and 3 cards"
+    proven_by: "Simulation, 30 games on new seeds, in a file next to R4"
