@@ -265,7 +265,10 @@ export function App() {
             return;
           }
           if (first) {
-            setError(errCode === 'NETWORK' ? CANT_REACH : joinRefusal(errCode));
+            const words = errCode === 'NETWORK' ? CANT_REACH : joinRefusal(errCode);
+            // Joining again from inside a session: say so there, where the player is looking.
+            if (sessionRef.current) setProblem({ message: words, rejoin: errCode !== 'FULL' && errCode !== 'CONCLUDED' });
+            else setError(words);
             return;
           }
           if (errCode === 'NETWORK' || ALREADY_DONE.has(errCode)) return;
@@ -299,7 +302,8 @@ export function App() {
           connection.current = null;
           resuming.current = null;
           setConnecting(false);
-          setError(CANT_REACH);
+          if (sessionRef.current) setProblem({ message: CANT_REACH, rejoin: true });
+          else setError(CANT_REACH);
         }
       }, CONNECT_TIMEOUT_MS);
       conn.open(opening);
@@ -589,9 +593,11 @@ export function App() {
       setProblem(null);
       if (!s) return;
       const name = (me && s.participants[me]?.name) || 'Player';
+      const { creatorToken } = loadCredentials(s.code);
       saveCredentials(s.code, { participantId: undefined, participantToken: undefined });
       setMe(null);
-      connect(s.code, { type: 'join', intentId: crypto.randomUUID(), name });
+      // The host's pass comes along: if it still holds, they come back as the host.
+      connect(s.code, { type: 'join', intentId: crypto.randomUUID(), name, ...(creatorToken ? { creatorToken } : {}) });
     },
     dismiss: () => setProblem(null),
   };
