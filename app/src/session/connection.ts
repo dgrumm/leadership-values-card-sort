@@ -1,10 +1,12 @@
-import { initialSync, receive, type ServerMessage, type SessionState, type SyncState } from '@values-cards/shared';
+import { initialSync, receive, type DeviceState, type ServerMessage, type SyncState } from '@values-cards/shared';
 import { loadCredentials, saveCredentials } from './credentials';
 
 export type LinkStatus = 'online' | 'offline' | 'reconnecting';
 
 export interface ConnectionEvents {
-  onSession(session: SessionState): void;
+  onSession(session: DeviceState): void;
+  /** The server runs a release other than this page's (N12). */
+  onNewRelease?(): void;
   onWelcome(participantId: string): void;
   onError(code: string, message: string): void;
   /** The link to the session dropped, came back, or the device went offline. */
@@ -137,6 +139,12 @@ export class SessionConnection {
   private handle(raw: string): void {
     this.heardAt = Date.now();
     const result = receive(this.sync, raw);
+    // A message that passed the schema may name the server's release; another one than this
+    // page's means a deploy happened while the page was open.
+    if (!result.dropped) {
+      const build = (JSON.parse(raw) as { build?: unknown }).build;
+      if (typeof build === 'string' && build !== __APP_BUILD__) this.events.onNewRelease?.();
+    }
     this.sync = result.sync;
     if (result.reply) this.ws?.send(JSON.stringify(result.reply));
     const message: ServerMessage | undefined = result.message;

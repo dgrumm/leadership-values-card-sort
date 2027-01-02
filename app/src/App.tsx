@@ -11,14 +11,14 @@ import {
   type Card,
   type PlayerState,
   type Screen,
-  type SessionState,
+  type DeviceState,
   type SoloAction,
   type SoloGame,
   type SortStep,
 } from '@values-cards/shared';
 import { CLASSIC_TEMPLATE } from '@values-cards/decks/templates.js';
 import { SessionConnection, createSession, type LinkStatus } from './session/connection';
-import { clearSoloGame, forgetLastSession, loadCredentials, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, watchGroupGame, type SavedGroupGame } from './session/credentials';
+import { clearSoloGame, forgetLastSession, loadCredentials, hasGroupGame, loadGroupGame, loadLastSession, loadSoloGame, saveCredentials, saveGroupGame, saveSoloGame, watchGroupGame, type SavedGroupGame } from './session/credentials';
 import { MotionProvider } from './theme/motion';
 import { Landing } from './screens/Landing';
 import { Naming } from './screens/Naming';
@@ -96,7 +96,7 @@ export interface SessionProblem {
 
 export interface ScreenProps {
   player: PlayerState;
-  session: SessionState | null;
+  session: DeviceState | null;
   me: string | null;
   error: string | null;
   connecting: boolean;
@@ -126,6 +126,11 @@ export interface ScreenProps {
   /** A refusal in a session the player must hear about, if any. */
   problem: SessionProblem | null;
   problemActions: { joinAgain(): void; dismiss(): void };
+  /** The server now runs a newer release than this page (N12). */
+  newRelease: boolean;
+  /** This device's saved sort couldn't be read, so it's kept as it is until the player chooses (N11). */
+  unreadableSave: boolean;
+  releaseActions: { reload(): void; startNewSort(): void };
 }
 
 const SCREENS: Record<Screen, (props: ScreenProps) => React.ReactElement> = {
@@ -198,16 +203,17 @@ interface GroupRecord {
   share: SavedGroupGame['share'];
 }
 
-function readGroup(code: string, session: SessionState): GroupRecord | null {
+/** This device's saved sort for the session: none, one that can't be read, or the record (N11). */
+function readGroup(code: string, session: DeviceState): GroupRecord | null | 'unreadable' {
   const saved = loadGroupGame(code);
-  if (!saved) return null;
-  const game = parseSoloGame(saved.game, session.config.deck.cards.length);
-  return game ? { code, game, seq: saved.seq, share: saved.share } : null;
+  if (saved === null) return hasGroupGame(code) ? 'unreadable' : null;
+  const game = parseSoloGame(saved?.game, session.config.deck.cards.length);
+  return game ? { code, game, seq: typeof saved.seq === 'number' ? saved.seq : 0, share: saved.share ?? null } : 'unreadable';
 }
 
 export function App() {
   const [player, dispatch] = useReducer(playerTransition, undefined, initialFromUrl);
-  const [session, setSession] = useState<SessionState | null>(null);
+  const [session, setSession] = useState<DeviceState | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -216,6 +222,8 @@ export function App() {
   const [group, setGroup] = useState<GroupRecord | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [newRelease, setNewRelease] = useState(false);
+  const [unreadableSave, setUnreadableSave] = useState(false);
   // Set below; the connection's error handler reaches it through this ref.
   const onShareRefused = useRef<(message: string, onlyIfWaiting?: boolean) => boolean>(() => false);
   const connection = useRef<SessionConnection | null>(null);
@@ -292,6 +300,7 @@ export function App() {
           setProblem({ message: NOT_SENT, rejoin: false });
         },
         onStatus: setLink,
+        onNewRelease: () => setNewRelease(true),
       });
       connection.current = conn;
       // I2 and I4: never leave someone looking at a button that silently did nothing.
@@ -372,7 +381,7 @@ export function App() {
 
   // ---- Group play -------------------------------------------------------------------------
 
-  const sessionRef = useRef<SessionState | null>(null);
+  const sessionRef = useRef<DeviceState | null>(null);
   sessionRef.current = session;
 
   const storeGroup = useCallback((record: GroupRecord) => {
@@ -454,6 +463,11 @@ export function App() {
   useEffect(() => {
     if (!session || player.kind !== 'inSession' || session.phase === 'lobby') return;
     let record = groupRef.current?.code === session.code ? groupRef.current : readGroup(session.code, session);
+    // A save that can't be read is never written over without a word: the player chooses (N11).
+    if (record === 'unreadable') {
+      setUnreadableSave(true);
+      return;
+    }
     if (!record && session.phase === 'active') {
       record = { code: session.code, game: startSoloGame(session.config.deck.cards.length, session.config.rounds, crypto.randomUUID()), seq: 0, share: null };
     }
@@ -602,10 +616,22 @@ export function App() {
     dismiss: () => setProblem(null),
   };
 
+  const releaseActions: ScreenProps['releaseActions'] = {
+    reload: () => location.reload(),
+    startNewSort: () => {
+      const s = sessionRef.current;
+      setUnreadableSave(false);
+      if (!s || s.phase !== 'active') return;
+      storeGroup({ code: s.code, game: startSoloGame(s.config.deck.cards.length, s.config.rounds, crypto.randomUUID()), seq: 0, share: null });
+      dispatch({ type: 'stepChanged', step: 'sorting' });
+      reconcile(true);
+    },
+  };
+
   const screen = screenFor(player);
   const inviteLink = session ? `${location.origin}/join/${session.code}` : null;
   const lastSession = player.kind === 'landing' ? loadLastSession() : null;
-  const props: ScreenProps = { player, session, me, error, connecting, link, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession, problem, problemActions };
+  const props: ScreenProps = { player, session, me, error, connecting, link, inviteLink, savedSolo: soloGame, solo, group: groupProps, actions, lastSession, problem, problemActions, newRelease, unreadableSave, releaseActions };
   if (player.kind === 'inSession') {
     // Until this player's sort is ready (a moment after Start or a reload), say so rather than flash an empty screen.
     const GroupScreen = groupProps ? (GROUP_SCREENS[screen] ?? SCREENS[screen]) : screen === 'lobby' || screen === 'wall' ? SCREENS[screen] : GroupLoading;

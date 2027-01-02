@@ -9,13 +9,27 @@ import { Button } from '../../components/ui';
  * as counts (G4). Players never see each other's progress (I3).
  */
 export function GroupFrame({ children, ...props }: ScreenProps & { children: ReactNode }) {
-  const { group, session, player, link, me, problem, problemActions } = props;
+  const { group, session, player, link, me, problem, problemActions, newRelease, unreadableSave, releaseActions } = props;
   const inGame = player.kind === 'inSession' && player.phase !== 'lobby';
   // Everyone can see when the host is away, so nobody waits without knowing why (N4).
   const host = session ? Object.entries(session.participants).find(([, p]) => p.role === 'facilitator') : undefined;
   const hostAway = !!host && host[0] !== me && !host[1].connected && player.kind === 'inSession' && player.phase !== 'concluded';
   return (
     <>
+      {unreadableSave ? (
+        <div role="alert" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          <p>We couldn't bring back your sort from this device. We haven't changed it, in case it can be recovered. Start a new sort to carry on.</p>
+          <Button onClick={releaseActions.startNewSort}>Start a new sort</Button>
+        </div>
+      ) : null}
+      {newRelease ? (
+        <div role="status" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          <p>A new version of the app is ready. Reload when you're at a good moment; your sort is kept on this device.</p>
+          <Button tone="quiet" className="self-start" onClick={releaseActions.reload}>
+            Reload
+          </Button>
+        </div>
+      ) : null}
       {problem ? (
         <div role="alert" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
           <p>{problem.message}</p>

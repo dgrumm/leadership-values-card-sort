@@ -53,13 +53,23 @@ export const ClientMessageSchema = z.union([
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
+/**
+ * The session as devices see it: everything but the server's own bookkeeping (the recent
+ * actions and joins it keeps to spot replays), which devices never read (N14).
+ */
+export const DeviceStateSchema = SessionStateSchema.omit({ processedIntents: true, processedJoins: true });
+export type DeviceState = z.infer<typeof DeviceStateSchema>;
+
+/** The release the server runs, so a page running another one can say so (N12). */
+const build = { build: z.string().min(1).optional() };
+
 /** Everything the server sends. `state` and `patch` carry the session version. */
 export const ServerMessageSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('welcome'), participantId: UuidSchema, participantToken: z.string().min(1) }),
-  z.strictObject({ type: z.literal('state'), version: z.number().int().nonnegative(), state: SessionStateSchema }),
-  z.strictObject({ type: z.literal('patch'), version: z.number().int().positive(), patch: SessionStateSchema.partial() }),
+  z.strictObject({ type: z.literal('welcome'), participantId: UuidSchema, participantToken: z.string().min(1), ...build }),
+  z.strictObject({ type: z.literal('state'), version: z.number().int().nonnegative(), state: DeviceStateSchema, ...build }),
+  z.strictObject({ type: z.literal('patch'), version: z.number().int().positive(), patch: DeviceStateSchema.partial() }),
   z.strictObject({ type: z.literal('nudge'), text: z.string().min(1) }),
-  z.strictObject({ type: z.literal('pong'), version: z.number().int().nonnegative() }),
+  z.strictObject({ type: z.literal('pong'), version: z.number().int().nonnegative(), ...build }),
   z.strictObject({ type: z.literal('error'), code: z.string(), message: z.string() }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

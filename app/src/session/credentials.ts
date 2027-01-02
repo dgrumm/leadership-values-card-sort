@@ -103,6 +103,15 @@ export function loadGroupGame(code: string): SavedGroupGame | null {
   }
 }
 
+/** Whether anything is saved for this session's sort, readable or not (N11). */
+export function hasGroupGame(code: string): boolean {
+  try {
+    return localStorage.getItem(groupKey(code)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function saveGroupGame(code: string, saved: SavedGroupGame): void {
   try {
     localStorage.setItem(groupKey(code), JSON.stringify(saved));

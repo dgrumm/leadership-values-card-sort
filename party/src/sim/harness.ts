@@ -195,8 +195,10 @@ class Client implements SimClient {
     this.scheduler.enqueue(this.outbound, JSON.stringify({ type: 'ping' }));
   }
 
+  /** What this device holds, in the server's shape: devices never get the server's bookkeeping (N14), so it reads empty. */
   view(): SessionState | null {
-    return this.sync.session;
+    const session = this.sync.session;
+    return session ? { ...session, processedIntents: {}, processedJoins: {} } : null;
   }
 
   receivedRaw(): string[] {
