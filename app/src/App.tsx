@@ -431,15 +431,24 @@ export function App() {
       if (adoptOtherTab(record.code)) return;
       const report = progressOf(record.game);
       const server = s.participants[me]?.progress;
-      if (!progressMatches(server, report)) {
-        const key = JSON.stringify(report);
+      const serverSeq = server?.seq ?? 0;
+      // The server has a later action of this player than this tab knows: another tab (or a
+      // save this tab can't see yet) is ahead. Its save reaches this tab; until then this tab
+      // sends nothing, so it never sets the count or the share back (N3).
+      if (serverSeq > record.seq) return;
+      if (!progressMatches(server, report) || serverSeq < record.seq) {
+        const key = JSON.stringify([report, record.seq]);
         const recent = lastSent.current && lastSent.current.key === key && Date.now() - lastSent.current.at < RESEND_AFTER_MS;
         if (force || !recent) {
-          // Never behind the server's count, or it would ignore this report (a game restored from an older save).
-          const next = { ...record, seq: Math.max(record.seq, server?.seq ?? 0) + 1 };
-          storeGroup(next);
+          // The counts differ at the same number: a report the server took once, then this game was
+          // restored from an older save. Number it past the server's so it isn't ignored.
+          let seq = record.seq;
+          if (seq <= serverSeq) {
+            seq = serverSeq + 1;
+            storeGroup({ ...record, seq });
+          }
           lastSent.current = { key, at: Date.now() };
-          conn.sendIntent({ type: 'reportProgress', ...report, seq: next.seq });
+          conn.sendIntent({ type: 'reportProgress', ...report, seq });
         }
       }
       const last = s.config.rounds.length;
@@ -483,17 +492,29 @@ export function App() {
     if (link === 'online') reconcile(true);
   }, [link, reconcile]);
 
+  /** The number for this player's next action: past this tab's last and the server's last. */
+  const nextSeq = useCallback(
+    (record: GroupRecord) => {
+      const s = sessionRef.current;
+      const serverSeq = (me && s?.participants[me]?.progress.seq) || 0;
+      return Math.max(record.seq, serverSeq) + 1;
+    },
+    [me],
+  );
+
   const groupAct = useCallback(
     (action: SoloAction) => {
       const record = groupRef.current;
       if (!record) return;
       const game = soloReduce(record.game, action);
       if (game === record.game) return;
-      storeGroup({ ...record, game });
+      // Every action of the player's is numbered past anything the server has, so the latest one
+      // wins wherever it was made (N3).
+      storeGroup({ ...record, game, seq: nextSeq(record) });
       if (game.step !== record.game.step) dispatch({ type: 'stepChanged', step: groupStep(game, record.share) });
       reconcile(true);
     },
-    [storeGroup, reconcile],
+    [storeGroup, reconcile, nextSeq],
   );
 
   // Back to private, and say why, so the screen never waits on a share that won't land.
@@ -512,11 +533,11 @@ export function App() {
       const record = groupRef.current;
       if (!record) return;
       setShareError(null);
-      storeGroup({ ...record, share });
+      storeGroup({ ...record, share, seq: nextSeq(record) });
       dispatch({ type: 'stepChanged', step: groupStep(record.game, share) });
       reconcile(true);
     },
-    [storeGroup, reconcile],
+    [storeGroup, reconcile, nextSeq],
   );
 
   const leave = useCallback(() => {
@@ -622,7 +643,8 @@ export function App() {
       const s = sessionRef.current;
       setUnreadableSave(false);
       if (!s || s.phase !== 'active') return;
-      storeGroup({ code: s.code, game: startSoloGame(s.config.deck.cards.length, s.config.rounds, crypto.randomUUID()), seq: 0, share: null });
+      const serverSeq = (me && s.participants[me]?.progress.seq) || 0;
+      storeGroup({ code: s.code, game: startSoloGame(s.config.deck.cards.length, s.config.rounds, crypto.randomUUID()), seq: serverSeq + 1, share: null });
       dispatch({ type: 'stepChanged', step: 'sorting' });
       reconcile(true);
     },
