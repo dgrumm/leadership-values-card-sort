@@ -49,7 +49,9 @@ export class SessionServer extends Server<Env> {
   }
 
   override async onStart(): Promise<void> {
-    this.session = (await this.ctx.storage.get<SessionState>('state')) ?? null;
+    // Read the release here, before any message is let in, so no answer waits on it later.
+    const [session] = await Promise.all([this.ctx.storage.get<SessionState>('state'), this.release()]);
+    this.session = session ?? null;
   }
 
   override async onRequest(request: Request): Promise<Response> {
@@ -82,15 +84,19 @@ export class SessionServer extends Server<Env> {
     }
     const message = ClientMessageSchema.safeParse(json);
     if (!message.success) return this.send(connection, { type: 'error', code: 'INVALID_MESSAGE', message: message.error.message });
+    // Wait for the release first. A snapshot must be taken and sent with no wait in between:
+    // another join let in during a wait reaches this socket first, and the older snapshot
+    // sent after it would then hide that person (seen as G1 failing on a cold start).
+    const build = await this.release();
 
     if (message.data.type === 'resync') {
       // Only someone in the session may read it (N13): a connection that hasn't joined or
       // rejoined gets nothing, and its rejoin brings the snapshot.
       if (!connection.state?.participantId) return;
-      return this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build: await this.release() });
+      return this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build });
     }
     if (message.data.type === 'ping') {
-      return this.send(connection, { type: 'pong', version: this.session.version, build: await this.release() });
+      return this.send(connection, { type: 'pong', version: this.session.version, build });
     }
 
     const { token, creatorToken, ...rest } = message.data as Record<string, unknown>;
@@ -118,12 +124,13 @@ export class SessionServer extends Server<Env> {
     if (intent.data.type === 'join') {
       const participantId = this.session.processedJoins[intent.data.intentId] as string;
       connection.setState({ participantId });
-      this.send(connection, { type: 'welcome', participantId, participantToken: await mintParticipantToken(secret, this.session.code, participantId), build: await this.release() });
+      const participantToken = await mintParticipantToken(secret, this.session.code, participantId);
+      this.send(connection, { type: 'welcome', participantId, participantToken, build });
     }
     if (intent.data.type === 'join' || intent.data.type === 'rejoin') {
       if (intent.data.type === 'rejoin') connection.setState({ participantId: intent.data.participantId });
       // Reconnect means resync: this socket gets the full snapshot, replay or not.
-      this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build: await this.release() });
+      this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build });
     }
     for (const event of result.events) this.broadcastEvent(event, this.session.version);
   }
