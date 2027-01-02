@@ -9,11 +9,13 @@ export function Lobby({ session, me, inviteLink, link, actions }: ScreenProps) {
   const [starting, setStarting] = useState(false);
   if (!session) return <Page><p className="text-ink-muted">Connecting…</p></Page>;
   const people = Object.entries(session.participants);
+  // Only people who are connected are here: someone who left stays on the list as Away (N5).
+  const here = people.filter(([, p]) => p.connected).length;
   const names = displayNames(session.participants);
   const isHost = me !== null && session.participants[me]?.role === 'facilitator';
   // I4: Start stays visible but disabled until there is someone to play with, and says why.
   const startBlocker =
-    link !== 'online' ? 'Reconnecting… Start works again once you are back online' : people.length < 2 ? 'Waiting for someone to join' : starting ? 'Starting…' : null;
+    link !== 'online' ? 'Reconnecting… Start works again once you are back online' : here < 2 ? 'Waiting for someone to join' : starting ? 'Starting…' : null;
   return (
     <Page>
       <Title sub={isHost ? 'Share the code or the link so people can join.' : 'You are in. The host will start when everyone is here.'}>
@@ -54,7 +56,7 @@ export function Lobby({ session, me, inviteLink, link, actions }: ScreenProps) {
       </section>
       <section className="flex flex-col gap-3">
         {/* Not a heading: in play, the one level-2 heading on screen is the card being sorted. */}
-        <p className="text-sm font-semibold text-ink-muted">{people.length === 1 ? '1 person here' : `${people.length} people here`}</p>
+        <p className="text-sm font-semibold text-ink-muted">{here === 1 ? '1 person here' : `${here} people here`}</p>
         <ul aria-label="Who's here" className="flex flex-col gap-2">
           {people.map(([id, p]) => (
             <li key={id} className="flex items-center justify-between rounded-card border border-line bg-surface px-4 py-3 text-ink">
@@ -62,7 +64,7 @@ export function Lobby({ session, me, inviteLink, link, actions }: ScreenProps) {
                 {names[id]}
                 {id === me ? <span className="font-normal text-ink-muted"> (you)</span> : null}
               </span>
-              <span className="text-sm text-ink-muted">{p.role === 'facilitator' ? 'Host' : p.connected ? 'Here' : 'Away'}</span>
+              <span className="text-sm text-ink-muted">{p.role === 'facilitator' ? (p.connected ? 'Host' : 'Host · Away') : p.connected ? 'Here' : 'Away'}</span>
             </li>
           ))}
         </ul>

@@ -44,6 +44,17 @@ jobs:
           done
           echo "::error::The preview deploy did not finish within 20 minutes"
           exit 1
+      - name: The preview names its release, and the page it serves was built with the same one (N12)
+        run: |
+          PREVIEW_URL="$(tr -d '[:space:]' < e2e/preview-url.txt)"
+          build="$(curl -fsS "$PREVIEW_URL/build.txt" | tr -d '[:space:]')"
+          echo "Preview release: $build"
+          if ! echo "$build" | grep -Eq '^[A-Za-z0-9._-]{1,64}$'; then
+            echo "::error::The preview serves no build.txt, so every open page would say a new version is ready. Check that the Workers Builds build runs pnpm build."
+            exit 1
+          fi
+          script="$(curl -fsS "$PREVIEW_URL/" | grep -Eo 'assets/main-[A-Za-z0-9_-]+\.js' | head -1)"
+          curl -fsS "$PREVIEW_URL/$script" | grep -q "$build" || { echo "::error::The page on the preview was built with another release than build.txt names"; exit 1; }
       - run: pnpm exec playwright install --with-deps chromium webkit
       - name: Lobby and group core journeys against the preview
         run: |

@@ -41,6 +41,8 @@ export interface SimStats {
   dropouts: number;
   reconnectAlls: number;
   facilitatorDropouts: number;
+  /** Shares the server accepted, by how many cards were shared (N10). */
+  sharesBySize: Record<number, number>;
 }
 
 /** A small seeded random number generator (mulberry32). */
@@ -66,7 +68,9 @@ const pause = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms)
 class Scheduler {
   tick = 0;
   faults: Faults = NO_FAULTS;
-  readonly stats: SimStats = { delayed: 0, dropped: 0, duplicated: 0, reordered: 0, reconnects: 0, lateJoins: 0, restarts: 0, dropouts: 0, reconnectAlls: 0, facilitatorDropouts: 0 };
+  readonly stats: SimStats = { delayed: 0, dropped: 0, duplicated: 0, reordered: 0, reconnects: 0, lateJoins: 0, restarts: 0, dropouts: 0, reconnectAlls: 0, facilitatorDropouts: 0, sharesBySize: {} };
+  /** Accepted shares already counted, by participant and version, so a duplicated message counts once. */
+  readonly sharesSeen = new Set<string>();
   constructor(readonly random: () => number) {}
 
   /** Puts a message on a queue, maybe late, twice, out of order or not at all. */
@@ -191,8 +195,10 @@ class Client implements SimClient {
     this.scheduler.enqueue(this.outbound, JSON.stringify({ type: 'ping' }));
   }
 
+  /** What this device holds, in the server's shape: devices never get the server's bookkeeping (N14), so it reads empty. */
   view(): SessionState | null {
-    return this.sync.session;
+    const session = this.sync.session;
+    return session ? { ...session, processedIntents: {}, processedJoins: {} } : null;
   }
 
   receivedRaw(): string[] {
@@ -221,7 +227,18 @@ class Client implements SimClient {
     } else if (message?.type === 'error') {
       this.errors.push({ code: message.code, message: message.message });
     }
-    if (!result.dropped && JSON.parse(raw).type === 'state') this.awaitingRejoin = false;
+    const parsed = JSON.parse(raw) as { type?: string; version?: number; patch?: { reveals?: Record<string, Record<string, { cards: number[] }>> } };
+    if (!result.dropped && parsed.type === 'state') this.awaitingRejoin = false;
+    // The server's answer to an accepted share is a patch carrying this player's final-round plaque.
+    const shared = this.participantId ? parsed.patch?.reveals?.[this.participantId]?.[3] : undefined;
+    if (parsed.type === 'patch' && shared) {
+      const key = `${this.participantId}:${parsed.version}`;
+      if (!this.scheduler.sharesSeen.has(key)) {
+        this.scheduler.sharesSeen.add(key);
+        const sizes = this.scheduler.stats.sharesBySize;
+        sizes[shared.cards.length] = (sizes[shared.cards.length] ?? 0) + 1;
+      }
+    }
   }
 
   disconnect(): void {
@@ -476,8 +493,14 @@ function play(d: Device, s: number, random: () => number): void {
   }
   const total = ROUND_SIZES[d.round - 1]!;
   if (d.sorted < total) {
-    d.sorted++;
-    if (random() < 0.5) d.kept++;
+    // A player often sorts several cards between messages. Taking a few at a time lets most
+    // players reach the end of a game, so sharing (and un-sharing) happens in most games, not
+    // only in the smallest ones (N10 found that almost no game got that far).
+    const step = 1 + Math.floor(random() * (d.round === 1 ? 8 : 3));
+    const before = d.sorted;
+    d.sorted = Math.min(total, d.sorted + step);
+    for (let i = before; i < d.sorted; i++) if (random() < 0.5) d.kept++;
+    d.kept = Math.min(d.kept, d.sorted);
   } else if (d.round < ROUND_SIZES.length) {
     d.round++;
     d.sorted = 0;
@@ -487,12 +510,6 @@ function play(d: Device, s: number, random: () => number): void {
     d.kept = d.cards.length;
   }
   sendProgress(d);
-  // Speed the game along: a player often sorts several cards between messages.
-  if (!d.done && d.round === 1 && d.sorted < 40 && random() < 0.6) {
-    d.sorted = Math.min(40, d.sorted + 6);
-    d.kept = Math.min(d.kept + 2, d.sorted);
-    sendProgress(d);
-  }
 }
 
 export async function runSim(options: SimOptions): Promise<SimResult> {

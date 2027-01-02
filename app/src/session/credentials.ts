@@ -103,10 +103,31 @@ export function loadGroupGame(code: string): SavedGroupGame | null {
   }
 }
 
+/** Whether anything is saved for this session's sort, readable or not (N11). */
+export function hasGroupGame(code: string): boolean {
+  try {
+    return localStorage.getItem(groupKey(code)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function saveGroupGame(code: string, saved: SavedGroupGame): void {
   try {
     localStorage.setItem(groupKey(code), JSON.stringify(saved));
   } catch {
     // Storage full or blocked: the game goes on, it just won't survive a reload.
   }
+}
+
+/**
+ * Calls back when another tab of this browser saves this session's sort (the same person with
+ * the session open twice), so this tab can catch up (N3). Returns the way to stop listening.
+ */
+export function watchGroupGame(code: string, changed: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === groupKey(code)) changed();
+  };
+  addEventListener('storage', listener);
+  return () => removeEventListener('storage', listener);
 }

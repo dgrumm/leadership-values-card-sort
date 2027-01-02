@@ -1,16 +1,24 @@
 {
   "approvedBy": "David",
   "files": {
+    "app/src/negative/after-release.test.tsx": "bedd62a5ff6ef3a7df6a99a4a79eaf97b6a76ed4490d94068d354f21dff2ac21",
+    "app/src/negative/fake-session.ts": "dac0228e6c882c2fed1604d0416c7ae99d3d9e9e6e7d9ee38ad6b51203434df9",
+    "app/src/negative/unhappy-paths.test.tsx": "308f3a1e00e1c32b86560aca676b158d05c3f30d798926a8af249b17b6795c01",
     "checks/slice-0.yaml": "02750f1a395f0df60fdceccfd11bab415565068784e056f9c2543c59cf2ab9a8",
     "checks/slice-1-design.yaml": "c9338bd4e38186901252787fc4eccca563974b24ac0d3afadede761ce1c68164",
     "checks/slice-1.yaml": "6f14ab1ed2e2e764d2558aec8d35bdf0fb022f5a1279740f6349cdb400b853d6",
     "checks/slice-2.yaml": "ca4d34b0d324a88233a766fd17bd43c706843b71d7676dcf6a432a357b62ee02",
+    "checks/slice-2b.yaml": "6dddacb9da7f420015bc512362043281105a367fa8b5503976c557f2bc6a3e7b",
+    "checks/slice-2c.yaml": "9fa2a4e93df0f85649f7364b6e476df587c587186aaeab00cf74efa1b7d813e7",
     "e2e/journeys/group-core.spec.ts": "687fe76cc6efa5d4b10a240cc82a5e8e0b47d35ce43c41bbcf164f57375f8a0c",
     "e2e/journeys/group-reconnect.spec.ts": "5b11e84ea0463457fb5730fd5554951f8bbdf121d901eca851f32af987d8354f",
     "e2e/journeys/lobby-hello.spec.ts": "23251888220f01ff09c00365cf80cfcdbd73df3dd62111a5e35628e80c144b7e",
     "e2e/journeys/solo-game.spec.ts": "403197eee00fbdd4ed2d487ce2fdbe63abd3e8d99ba26ac26fe4d7fb3cefb0b8",
     "e2e/journeys/solo-quality.spec.ts": "31b1f97beadc053e116e6376775bc32bca0021edaa1ca9aa08a71e2de4e1f583",
-    "party/sim/group.sim.test.ts": "1f4a307e6ed2af7b27da9461b31a9d87b8f0fb7f662146fb01ff0f0d1b0d7a39"
+    "e2e/journeys/unhappy-paths.spec.ts": "315399d910448a74c43e759a9a99b891109cb7608aacca8a18a77068010d99b8",
+    "party/sim/group.sim.test.ts": "f706d4ed176e9bd7e722a7d45e0b86822d665feb28a6db0da2d11320dbef877a",
+    "party/sim/negative.server.test.ts": "3c8dac6490450b47874e41ca98130b38158174bd7c0fff571037e093d5fa1b85",
+    "party/sim/privacy-and-release.server.test.ts": "30c85d708e141b604ad7be681dd2430006b465e83fe8d18d75ab913b1cdc3853"
   },
   "history": [
     {
@@ -42,6 +50,16 @@
       "approvedBy": "David",
       "at": "2026-12-31T18:13:36.477Z",
       "note": "R4 rewritten Dec 31 (David: 'Yes, rewrite R4'): 200 games on every push across 6 kinds of game, no nightly run. Same relock: a final share may hold 1 card up to the keep count, after David's Dec 31 test where shares of 1 and 2 cards never landed; the sim's invariant and games follow that rule."
+    },
+    {
+      "approvedBy": "David",
+      "at": "2027-01-01T22:58:31.120Z",
+      "note": "Slice 2b checks N1-N10 (unhappy paths) with app/src/negative tests, party/sim negative server and sim tests, and journey unhappy-paths, locked Jan 1, 2027 (David: 'Lock and build'). app/src/negative added to the locked folders. Room cap is a game setting, default 12 plus the host (David: 'the cap should be configurable and enforced as you suggest'). Earlier checks unchanged."
+    },
+    {
+      "approvedBy": "David",
+      "at": "2027-01-02T02:27:57.642Z",
+      "note": "Slice 2c checks N11-N14 (saved sort across releases, release check, nothing for a connection that hasn't joined, no bookkeeping sent to devices) with app/src/negative/after-release.test.tsx and party/sim/privacy-and-release.server.test.ts, locked Jan 1, 2027 (David: 'Draft and trim', then 'Lock and build'). Trim: N10's separate 30 games removed (party/sim/negative.sim.test.ts); R4's 200 games in group.sim.test.ts now also check errors and share sizes, and slice-2b.yaml N10 says so. fake-session.ts gains a release lever. Earlier checks otherwise unchanged."
     }
   ]
 }

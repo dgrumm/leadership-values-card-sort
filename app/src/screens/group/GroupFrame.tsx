@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { displayNames, type Participant } from '@values-cards/shared';
 import type { ScreenProps } from '../../App';
+import { Button } from '../../components/ui';
 
 /**
  * Everything around a group player's screen: a plain note when the connection drops (I5:
@@ -8,10 +9,44 @@ import type { ScreenProps } from '../../App';
  * as counts (G4). Players never see each other's progress (I3).
  */
 export function GroupFrame({ children, ...props }: ScreenProps & { children: ReactNode }) {
-  const { group, session, player, link } = props;
+  const { group, session, player, link, me, problem, problemActions, newRelease, unreadableSave, releaseActions } = props;
   const inGame = player.kind === 'inSession' && player.phase !== 'lobby';
+  // Everyone can see when the host is away, so nobody waits without knowing why (N4).
+  const host = session ? Object.entries(session.participants).find(([, p]) => p.role === 'facilitator') : undefined;
+  const hostAway = !!host && host[0] !== me && !host[1].connected && player.kind === 'inSession' && player.phase !== 'concluded';
   return (
     <>
+      {unreadableSave ? (
+        <div role="alert" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          <p>We couldn't bring back your sort from this device. We haven't changed it, in case it can be recovered. Start a new sort to carry on.</p>
+          <Button onClick={releaseActions.startNewSort}>Start a new sort</Button>
+        </div>
+      ) : null}
+      {newRelease ? (
+        <div role="status" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          <p>A new version of the app is ready. Reload when you're at a good moment; your sort is kept on this device.</p>
+          <Button tone="quiet" className="self-start" onClick={releaseActions.reload}>
+            Reload
+          </Button>
+        </div>
+      ) : null}
+      {problem ? (
+        <div role="alert" className="mx-auto mt-4 flex w-full max-w-md flex-col gap-3 rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          <p>{problem.message}</p>
+          {problem.rejoin ? (
+            <Button onClick={problemActions.joinAgain}>Join again</Button>
+          ) : (
+            <Button tone="quiet" className="self-start" onClick={problemActions.dismiss}>
+              Dismiss
+            </Button>
+          )}
+        </div>
+      ) : null}
+      {hostAway ? (
+        <p role="status" className="mx-auto mt-4 w-full max-w-md rounded-card border border-line bg-highlight px-4 py-3 text-ink">
+          {inGame ? 'The host is away. Keep sorting: what you do still reaches the group.' : 'The host is away. The game starts once they are back.'}
+        </p>
+      ) : null}
       {link !== 'online' ? (
         <p role="status" className="mx-auto mt-4 w-full max-w-md rounded-card border border-line bg-highlight px-4 py-3 text-ink">
           {link === 'offline'

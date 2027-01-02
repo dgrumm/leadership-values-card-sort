@@ -34,7 +34,11 @@ describe('versioned sync (F8)', () => {
     // It asks once, not on every further patch, and the snapshot clears the wait.
     expect(receive(ahead.sync, send({ type: 'patch', version: 8, patch: {} })).reply).toBeUndefined();
     const healed = receive(ahead.sync, send({ type: 'state', version: 8, state: { ...snapshot, version: 8, phase: 'active' } }));
-    expect(healed.sync).toEqual({ session: { ...snapshot, version: 8, phase: 'active' }, awaitingSnapshot: false });
+    // Devices never keep the server's replay bookkeeping (N14, slice 2c), so the healed copy has none.
+    const forDevice: Partial<typeof snapshot> = { ...snapshot };
+    delete forDevice.processedIntents;
+    delete forDevice.processedJoins;
+    expect(healed.sync).toEqual({ session: { ...forDevice, version: 8, phase: 'active' }, awaitingSnapshot: false });
   });
 
   it('asks for a snapshot when a patch arrives before any snapshot', () => {

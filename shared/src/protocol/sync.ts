@@ -1,5 +1,5 @@
 import { ServerMessageSchema, type ServerMessage } from '../schemas/messages.js';
-import type { SessionState } from '../schemas/session.js';
+import type { DeviceState } from '../schemas/messages.js';
 
 /**
  * Client side of the versioned protocol (F8). Every server message is parsed against its
@@ -8,7 +8,7 @@ import type { SessionState } from '../schemas/session.js';
  * for a full snapshot instead of guessing.
  */
 export interface SyncState {
-  session: SessionState | null;
+  session: DeviceState | null;
   /** True after a resync request until the snapshot arrives, so we ask only once. */
   awaitingSnapshot: boolean;
 }
@@ -58,8 +58,8 @@ export function receive(sync: SyncState, raw: string): Received {
 }
 
 /** Records (participants, reveals) merge by key; everything else replaces. */
-export function applyPatch(state: SessionState, patch: Partial<SessionState>, version: number): SessionState {
-  const next: SessionState = { ...state, ...patch, version };
+export function applyPatch(state: DeviceState, patch: Partial<DeviceState>, version: number): DeviceState {
+  const next: DeviceState = { ...state, ...patch, version };
   if (patch.participants) next.participants = { ...state.participants, ...patch.participants };
   if (patch.reveals) next.reveals = { ...state.reveals, ...patch.reveals };
   return next;

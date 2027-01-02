@@ -59,7 +59,7 @@ export function GroupWall({ session, me, group, solo, actions }: ScreenProps) {
           )}
           {group.shareError ? (
             <p role="alert" className="rounded-card border border-line bg-highlight p-4 text-ink">
-              We couldn't share your cards, so they're still private. Try Share mine again; if it fails again, tell the host.
+              {group.shareError}
             </p>
           ) : null}
           {!mineShared && mine.length > 0 ? (

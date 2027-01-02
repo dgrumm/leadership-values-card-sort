@@ -19,6 +19,14 @@ export type { Env };
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** What devices get: the session without the server's replay bookkeeping (N14). */
+function forDevices(state: SessionState): Omit<SessionState, 'processedIntents' | 'processedJoins'> {
+  const rest: Partial<SessionState> = { ...state };
+  delete rest.processedIntents;
+  delete rest.processedJoins;
+  return rest as Omit<SessionState, 'processedIntents' | 'processedJoins'>;
+}
+
 interface ConnState {
   participantId?: string;
 }
@@ -32,6 +40,13 @@ export class SessionServer extends Server<Env> {
   static override options = { hibernate: true };
 
   private session: SessionState | null = null;
+  /** The release this Worker runs, read once from the built page it serves (N12). */
+  private build: Promise<string> | null = null;
+
+  private release(): Promise<string> {
+    this.build ??= readBuild(this.env);
+    return this.build;
+  }
 
   override async onStart(): Promise<void> {
     this.session = (await this.ctx.storage.get<SessionState>('state')) ?? null;
@@ -69,10 +84,13 @@ export class SessionServer extends Server<Env> {
     if (!message.success) return this.send(connection, { type: 'error', code: 'INVALID_MESSAGE', message: message.error.message });
 
     if (message.data.type === 'resync') {
-      return this.send(connection, { type: 'state', version: this.session.version, state: this.session });
+      // Only someone in the session may read it (N13): a connection that hasn't joined or
+      // rejoined gets nothing, and its rejoin brings the snapshot.
+      if (!connection.state?.participantId) return;
+      return this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build: await this.release() });
     }
     if (message.data.type === 'ping') {
-      return this.send(connection, { type: 'pong', version: this.session.version });
+      return this.send(connection, { type: 'pong', version: this.session.version, build: await this.release() });
     }
 
     const { token, creatorToken, ...rest } = message.data as Record<string, unknown>;
@@ -100,12 +118,12 @@ export class SessionServer extends Server<Env> {
     if (intent.data.type === 'join') {
       const participantId = this.session.processedJoins[intent.data.intentId] as string;
       connection.setState({ participantId });
-      this.send(connection, { type: 'welcome', participantId, participantToken: await mintParticipantToken(secret, this.session.code, participantId) });
+      this.send(connection, { type: 'welcome', participantId, participantToken: await mintParticipantToken(secret, this.session.code, participantId), build: await this.release() });
     }
     if (intent.data.type === 'join' || intent.data.type === 'rejoin') {
       if (intent.data.type === 'rejoin') connection.setState({ participantId: intent.data.participantId });
       // Reconnect means resync: this socket gets the full snapshot, replay or not.
-      this.send(connection, { type: 'state', version: this.session.version, state: this.session });
+      this.send(connection, { type: 'state', version: this.session.version, state: forDevices(this.session), build: await this.release() });
     }
     for (const event of result.events) this.broadcastEvent(event, this.session.version);
   }
@@ -145,8 +163,17 @@ export class SessionServer extends Server<Env> {
   }
 
   private broadcastEvent(event: Event, version: number): void {
-    const message: ServerMessage = event.type === 'nudge' ? event : event.type === 'state' ? { type: 'state', version, state: event.state } : { type: 'patch', version, patch: event.patch };
-    this.broadcast(JSON.stringify(ServerMessageSchema.parse(message)));
+    const message: ServerMessage = event.type === 'nudge' ? event : event.type === 'state' ? { type: 'state', version, state: forDevices(event.state) } : { type: 'patch', version, patch: event.patch };
+    const raw = JSON.stringify(ServerMessageSchema.parse(message));
+    // Only to people in the session: a connection that hasn't joined hears nothing (N13).
+    for (const connection of this.getConnections<ConnState>()) {
+      if (!connection.state?.participantId) continue;
+      try {
+        connection.send(raw);
+      } catch {
+        // Closed already.
+      }
+    }
   }
 
   private send(connection: Connection, message: ServerMessage): void {
@@ -158,5 +185,19 @@ export class SessionServer extends Server<Env> {
     } catch {
       // Closed already.
     }
+  }
+}
+
+/**
+ * The release name: the build id that `pnpm build` writes next to the page (app/dist/build.txt),
+ * so the Worker and the page it serves always agree. Without a built page (unit tests), "dev".
+ */
+async function readBuild(env: Env): Promise<string> {
+  try {
+    const response = await env.ASSETS.fetch(new Request('http://assets.local/build.txt'));
+    const text = response.ok ? (await response.text()).trim() : '';
+    return /^[A-Za-z0-9._-]{1,64}$/.test(text) ? text : 'dev';
+  } catch {
+    return 'dev';
   }
 }

@@ -1,0 +1,25 @@
+# Slice 2c checks (after a release, privacy, and a trim), locked by David on Jan 1, 2027 ("Lock and build").
+# Source: running the unhappy-paths skill on the app on Jan 1, and David's "Draft and trim"
+# (the top three gaps, and the first two trims). The other trim, N10's separate 30 games,
+# is folded into R4's games: see checks/slice-2b.yaml N10.
+# Tests: app/src/negative/after-release.test.tsx (the real App against the stand-in server)
+# and party/sim/privacy-and-release.server.test.ts (the real session server).
+slice: 2c
+kind: acceptance
+status: locked
+locked_on: 2027-01-01
+locked_by: David
+checks:
+  - id: N11
+    check: "A sort saved by the Jan 1, 2027 release resumes exactly under every later release; a save the app can't read is never replaced without a word: the player is told in plain words within 5 s, the save stays as it is until they press Start a new sort"
+    proven_by: "App tests, with a save exactly as the Jan 1, 2027 release wrote it"
+  - id: N12
+    check: "The server names the release it runs in every welcome and pong; a page running another release says a new version is ready within 5 s of hearing so, offers Reload, and sorting goes on meanwhile; a server that names no release changes nothing on screen"
+    proven_by: "Server test plus app tests"
+  - id: N13
+    check: "A connection that hasn't joined or rejoined hears nothing about the session: no snapshot when it asks, no updates when others join or act; once it rejoins it gets the full snapshot as usual"
+    proven_by: "Server test"
+  - id: N14
+    check: "No snapshot or update the server sends to a device carries the server's own bookkeeping (the recent-actions and recent-joins lists); the server still stores them"
+    # A trim: devices never read these lists, and they are the largest part of each snapshot.
+    proven_by: "Server test; N8's storage size check still covers what the server stores"
