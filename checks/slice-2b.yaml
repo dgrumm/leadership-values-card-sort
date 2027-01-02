@@ -45,4 +45,6 @@ checks:
     proven_by: "Server test on one connection, plus the simulation's share toggling"
   - id: N10
     check: "Across the same 6 kinds of game as R4, no simulated client hears an error other than ALREADY_REVEALED, and the server accepts shares of 1, 2 and 3 cards"
-    proven_by: "Simulation, 30 games on new seeds, in a file next to R4"
+    # Folded into R4's 200 games on Jan 1 with David ("Draft and trim"): the 30 extra games
+    # repeated R4's 6 kinds, so R4's games now also check the errors and the share sizes.
+    proven_by: "Simulation: R4's 200 games (party/sim/group.sim.test.ts)"

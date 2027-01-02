@@ -120,6 +120,8 @@ export class FakeSessionServer {
   /** Every intent the server received, in order, after credentials were checked. */
   readonly received: Record<string, unknown>[] = [];
   reachable = true;
+  /** The release this server says it runs, sent with every welcome, snapshot answer and pong (N12). Unset: an older server that sends none. */
+  build: string | undefined = undefined;
   private secret = 'one';
   private refusals: Refusal[] = [];
   private nextId = 0;
@@ -226,8 +228,8 @@ export class FakeSessionServer {
     }
     const message = ClientMessageSchema.safeParse(json);
     if (!message.success) return socket.deliver({ type: 'error', code: 'INVALID_MESSAGE', message: message.error.message });
-    if (message.data.type === 'resync') return socket.deliver({ type: 'state', version: this.state.version, state: this.state });
-    if (message.data.type === 'ping') return socket.deliver({ type: 'pong', version: this.state.version });
+    if (message.data.type === 'resync') return socket.deliver(this.withBuild({ type: 'state', version: this.state.version, state: this.state }));
+    if (message.data.type === 'ping') return socket.deliver(this.withBuild({ type: 'pong', version: this.state.version }));
 
     const { token, creatorToken, ...rest } = message.data as Record<string, unknown>;
     delete rest.isCreator;
@@ -256,11 +258,11 @@ export class FakeSessionServer {
     if (intent.data.type === 'join') {
       const participantId = result.state.processedJoins[intent.data.intentId]!;
       socket.participantId = participantId;
-      socket.deliver({ type: 'welcome', participantId, participantToken: this.mint(participantId) });
+      socket.deliver(this.withBuild({ type: 'welcome', participantId, participantToken: this.mint(participantId) }));
     }
     if (intent.data.type === 'rejoin') socket.participantId = intent.data.participantId;
     this.state = result.state;
-    if (intent.data.type === 'join' || intent.data.type === 'rejoin') socket.deliver({ type: 'state', version: this.state.version, state: this.state });
+    if (intent.data.type === 'join' || intent.data.type === 'rejoin') socket.deliver(this.withBuild({ type: 'state', version: this.state.version, state: this.state }));
     if (this.state !== before || result.events.length > 0) this.broadcast(result.events);
     if (refusal?.alsoApply) socket.deliver({ type: 'error', code: refusal.code, message: `refused: ${refusal.code.toLowerCase()}` });
   }
@@ -279,6 +281,11 @@ export class FakeSessionServer {
     const participant = this.state.participants[participantId];
     if (!participant?.connected) return;
     this.disconnectOther(participantId);
+  }
+
+  /** Adds the release this server runs, when it says one. */
+  private withBuild(message: ServerMessage): ServerMessage {
+    return this.build === undefined ? message : ({ ...message, build: this.build } as unknown as ServerMessage);
   }
 
   private commit(state: SessionState, events: Event[]): void {

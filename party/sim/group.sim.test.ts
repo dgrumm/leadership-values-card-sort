@@ -76,7 +76,17 @@ const KINDS: { name: string; games: number; options: Omit<SimOptions, 'seed' | '
   { name: 'the facilitator drops out mid-game', games: 33, options: { players: 4, steps: 80, facilitatorDropout: { steps: 30 } }, happened: ['facilitatorDropouts'] },
 ];
 
+/**
+ * N10 (checks/slice-2b.yaml, folded into these games Jan 1 with David): the one refusal a
+ * healthy game can hear is a share sent again when the server already has it, which changes
+ * nothing on screen. Any other error a client hears fails the game.
+ */
+const EXPECTED_ERRORS = new Set(['ALREADY_REVEALED']);
+
 describe('R4: every client matches the server once traffic stops, and all invariants hold', () => {
+  /** Share sizes the server accepted across every game here (N10). */
+  const shareSizes = new Set<number>();
+
   it('runs 200 games in all', () => {
     expect(KINDS.reduce((n, k) => n + k.games, 0)).toBe(200);
   });
@@ -90,7 +100,7 @@ describe('R4: every client matches the server once traffic stops, and all invari
       const totals: Partial<Record<keyof SimStats, number>> = {};
       for (let seed = seeds.from; seed <= seeds.to; seed++) {
         const result = await runSim({ seed, faults: FAULTS, ...kind.options });
-        for (const [key, count] of Object.entries(result.stats) as [keyof SimStats, number][]) totals[key] = (totals[key] ?? 0) + count;
+        for (const [key, count] of Object.entries(result.stats) as [keyof SimStats, unknown][]) if (typeof count === 'number') totals[key] = (totals[key] ?? 0) + count;
         const server = result.server;
         const problems = invariants(server, result.clients);
         for (const c of result.clients) {
@@ -100,6 +110,10 @@ describe('R4: every client matches the server once traffic stops, and all invari
             problems.push(`${c.label} disagrees with the server (version ${c.view()?.version} vs ${server.version})`);
           }
         }
+        for (const c of result.clients) {
+          for (const error of c.errors) if (!EXPECTED_ERRORS.has(error.code)) problems.push(`${c.label} heard ${error.code} (${error.message})`);
+        }
+        for (const [size, count] of Object.entries(result.stats.sharesBySize)) if (count > 0) shareSizes.add(Number(size));
         if (problems.length) failures.push(`seed ${seed}: ${problems.join('; ')}`);
       }
       // The faults, and what makes this kind of game what it is, really happened: a scheduler
@@ -110,6 +124,10 @@ describe('R4: every client matches the server once traffic stops, and all invari
       expect(failures).toEqual([]);
     });
   }
+
+  it('N10: across these games the server accepted shares of 1, 2 and 3 cards', () => {
+    expect([...shareSizes].sort()).toEqual([1, 2, 3]);
+  });
 });
 
 describe('G2: two players with the same name', () => {
